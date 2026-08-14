@@ -1,0 +1,19 @@
+{
+  "name": "实时股票指标看板",
+  "short_name": "股票看板",
+  "description": "A股实时行情、技术指标、量价资金、交易决策一体化看板（手机版）",
+  "start_url": "./stock-indicator-mobile.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0a0e14",
+  "theme_color": "#0a0e14",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

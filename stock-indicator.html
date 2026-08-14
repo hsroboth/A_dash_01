@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0a0e14">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="股票看板">
+<title>实时股票指标看板 · A-INDICATOR LIVE</title>
+<style>
+:root {
+  --bg: #0a0e14;
+  --panel: #111826;
+  --panel2: #0d1522;
+  --border: #223047;
+  --border-soft: #1a2436;
+  --text: #e2e9f3;
+  --sub: #8b9ab0;
+  --dim: #5f6f85;
+  --red: #ff4d4f;
+  --red-bg: rgba(255,77,79,.12);
+  --green: #00c48c;
+  --green-bg: rgba(0,196,140,.12);
+  --orange: #ff9f0a;
+  --orange-bg: rgba(255,159,10,.12);
+  --blue: #4da3ff;
+  --blue-bg: rgba(77,163,255,.12);
+  --purple: #b37feb;
+  --purple-bg: rgba(179,127,235,.12);
+  --gold: #f0b90b;
+  --radius: 12px;
+  --shadow: 0 4px 18px rgba(0,0,0,.35);
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+::-webkit-scrollbar { width:8px; height:8px; }
+::-webkit-scrollbar-thumb { background:#2a3a52; border-radius:4px; }
+::-webkit-scrollbar-track { background:transparent; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  background: radial-gradient(1200px 500px at 50% -10%, #12203a 0%, var(--bg) 55%);
+  color: var(--text);
+  min-height: 100vh;
+  line-height: 1.5;
+  font-size: 13px;
+}
+.up { color: var(--red) !important; }
+.down { color: var(--green) !important; }
+.flat { color: var(--sub) !important; }
+
+/* ============ Header ============ */
+.header {
+  position: sticky; top: 0; z-index: 100;
+  display: flex; align-items: center; gap: 16px;
+  padding: 10px 20px;
+  background: rgba(13,21,34,.86);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+.brand { display:flex; align-items:baseline; gap:8px; white-space:nowrap; }
+.brand-icon { font-size:22px; }
+.brand-name {
+  font-size:17px; font-weight:800; letter-spacing:.5px;
+  background: linear-gradient(135deg, #ff8a80, #ff9f0a);
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+}
+.brand-sub { font-size:10px; color:var(--dim); letter-spacing:1.5px; font-weight:600; }
+.search-box { position:relative; flex:1; min-width:220px; max-width:520px; }
+.search-input {
+  width:100%; padding:9px 40px 9px 14px;
+  background: var(--panel2); border:1px solid var(--border);
+  border-radius:9px; color:var(--text); font-size:13px; outline:none;
+  transition: border-color .2s, box-shadow .2s;
+}
+.search-input:focus { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(77,163,255,.15); }
+.search-input::placeholder { color: var(--dim); }
+.search-btn {
+  position:absolute; right:5px; top:50%; transform:translateY(-50%);
+  background:var(--blue); border:none; color:#fff; width:30px; height:30px;
+  border-radius:7px; cursor:pointer; font-size:14px;
+}
+.search-btn:hover { opacity:.85; }
+.suggest-list {
+  position:absolute; top:calc(100% + 6px); left:0; right:0;
+  background:var(--panel); border:1px solid var(--border);
+  border-radius:10px; margin-top:0; max-height:300px; overflow-y:auto;
+  z-index:300; display:none; box-shadow: var(--shadow);
+}
+.suggest-item {
+  padding:9px 14px; cursor:pointer; display:flex; justify-content:space-between;
+  align-items:center; border-bottom:1px solid var(--border-soft);
+  transition: background .15s; font-size:13px;
+}
+.suggest-item:last-child { border-bottom:none; }
+.suggest-item:hover { background: rgba(77,163,255,.08); }
+.suggest-code { color:var(--dim); font-size:11px; }
+.status-box { display:flex; align-items:center; gap:8px; white-space:nowrap; }
+.status-dot { width:9px; height:9px; border-radius:50%; flex-shrink:0; }
+.status-dot.live { background:var(--red); box-shadow:0 0 8px var(--red); animation:pulse 1.4s infinite; }
+.status-dot.closed { background:var(--dim); }
+@keyframes pulse { 0%,100% {opacity:1;} 50% {opacity:.35;} }
+.status-text { font-size:12px; color:var(--sub); font-weight:600; }
+.countdown { font-size:11px; color:var(--dim); }
+.header-right { display:flex; align-items:center; gap:10px; }
+.clock { font-size:13px; color:var(--sub); font-variant-numeric: tabular-nums; }
+.refresh-btn {
+  width:32px; height:32px; border-radius:8px; cursor:pointer;
+  background:var(--panel2); border:1px solid var(--border); color:var(--sub);
+  font-size:15px; transition: transform .3s, color .2s, border-color .2s;
+}
+.refresh-btn:hover { color:var(--gold); border-color:var(--gold); transform:rotate(180deg); }
+
+/* ============ History chips ============ */
+.history-row {
+  display:flex; align-items:center; gap:8px; flex-wrap:wrap;
+  padding:8px 20px 0; font-size:12px;
+}
+.history-label { color:var(--dim); }
+.chip {
+  display:inline-flex; align-items:center; gap:4px;
+  background:var(--panel); border:1px solid var(--border-soft);
+  border-radius:20px; padding:3px 10px; cursor:pointer; color:var(--sub);
+  transition: all .15s;
+}
+.chip:hover { border-color:var(--blue); color:var(--blue); }
+.chip-clear { cursor:pointer; color:var(--dim); margin-left:4px; }
+.chip-clear:hover { color:var(--red); }
+
+/* ============ Index strip ============ */
+.index-strip {
+  display:grid; grid-template-columns: repeat(4, 1fr); gap:12px;
+  padding:12px 20px 0;
+}
+.index-card {
+  background:var(--panel); border:1px solid var(--border-soft);
+  border-radius:var(--radius); padding:10px 14px;
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  min-width:0;
+}
+.index-name { font-size:12px; color:var(--sub); white-space:nowrap; }
+.index-point { font-size:16px; font-weight:700; font-variant-numeric:tabular-nums; }
+.index-pct { font-size:11px; font-weight:600; }
+.index-sub { font-size:10px; color:var(--dim); }
+.index-right { text-align:right; }
+
+/* ============ Layout ============ */
+.main {
+  display:grid; grid-template-columns: 320px minmax(0,1fr) 300px;
+  gap:14px; padding:14px 20px; align-items:stretch;
+}
+.col-left, .col-center, .col-right { display:flex; flex-direction:column; gap:14px; min-width:0; }
+@media (max-width: 1280px) {
+  .main { grid-template-columns: 240px minmax(0,1fr); }
+  .col-right { grid-column: 1 / -1; flex-direction:row; flex-wrap:wrap; }
+  .col-right .card { flex:1 1 320px; }
+}
+@media (max-width: 860px) {
+  .main { grid-template-columns: 1fr; }
+  .index-strip { grid-template-columns: repeat(2,1fr); }
+  .col-right { grid-column:auto; }
+  .center-cards { grid-template-columns:1fr; }
+}
+
+/* ============ Cards ============ */
+.card {
+  background:var(--panel); border:1px solid var(--border-soft);
+  border-radius:var(--radius); padding:14px; box-shadow:var(--shadow);
+  min-width:0;
+}
+.card-head {
+  display:flex; align-items:center; justify-content:space-between;
+  margin-bottom:10px; gap:8px;
+}
+.card-title { font-size:13px; font-weight:700; color:var(--text); }
+.mini-btn {
+  background:var(--blue-bg); color:var(--blue); border:1px solid rgba(77,163,255,.35);
+  border-radius:7px; padding:4px 10px; font-size:11px; cursor:pointer;
+  transition: all .15s;
+}
+.mini-btn:hover:not(:disabled) { background:rgba(77,163,255,.22); }
+.mini-btn:disabled { opacity:.4; cursor:not-allowed; }
+
+/* Watchlist */
+.watchlist-list { display:flex; flex-direction:column; gap:6px; max-height: calc(100vh - 210px); overflow-y:auto; padding-right:2px; }
+.watchlist-empty { text-align:center; color:var(--dim); padding:26px 0; font-size:12px; }
+.watchlist-item {
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  background:var(--panel2); border:1px solid var(--border-soft);
+  border-radius:9px; padding:8px 10px; cursor:pointer;
+  transition: all .15s; position:relative;
+}
+.watchlist-item:hover { border-color:var(--blue); background:rgba(77,163,255,.06); }
+.watchlist-item.active { border-color:var(--blue); background:rgba(77,163,255,.1); }
+.watchlist-info { min-width:0; }
+.watchlist-name { font-size:13px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.watchlist-code { font-size:10px; color:var(--dim); }
+.watchlist-price-box { text-align:right; flex-shrink:0; }
+.watchlist-price { font-size:13px; font-weight:700; font-variant-numeric:tabular-nums; }
+.watchlist-pct { font-size:10px; font-weight:600; }
+.watchlist-del {
+  position:absolute; top:4px; right:4px; width:16px; height:16px;
+  border:none; background:transparent; color:var(--dim); font-size:11px;
+  cursor:pointer; border-radius:4px; display:none; line-height:1;
+}
+.watchlist-item:hover .watchlist-del { display:block; }
+.watchlist-del:hover { color:var(--red); background:var(--red-bg); }
+
+/* Chart card */
+.chart-card { display:flex; flex-direction:column; min-height:0; flex:0 0 auto; }
+.center-cards { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+.five-day-chart { height: 320px; width: 100%; }
+.realtime-chart { height: 320px; width: 100%; }
+.chart-head { margin-bottom:8px; flex-shrink:0; }
+.chart-title-block { display:flex; align-items:baseline; gap:8px; min-width:0; }
+.chart-title { font-size:13px; font-weight:700; white-space:nowrap; }
+.chart-stock-tag { font-size:11px; color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.tabs { display:flex; gap:4px; background:var(--panel2); padding:3px; border-radius:9px; flex-shrink:0; }
+.tab {
+  border:none; background:transparent; color:var(--sub); font-size:12px;
+  padding:5px 14px; border-radius:7px; cursor:pointer; transition: all .15s; font-weight:600;
+}
+.tab:hover { color:var(--text); }
+.tab.active { background:var(--blue); color:#fff; }
+.quote-strip {
+  display:flex; align-items:center; gap:16px; flex-wrap:wrap;
+  background:var(--panel2); border:1px solid var(--border-soft);
+  border-radius:10px; padding:8px 14px; margin-bottom:8px; flex-shrink:0;
+}
+.qs-main { display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; }
+.qs-name { font-size:15px; font-weight:800; }
+.qs-code { font-size:11px; color:var(--dim); }
+.qs-price { font-size:22px; font-weight:800; font-variant-numeric:tabular-nums; }
+.qs-change { font-size:13px; font-weight:700; font-variant-numeric:tabular-nums; }
+.qs-grid { display:flex; gap:14px; flex-wrap:wrap; flex:1; justify-content:flex-end; }
+.qs-item { display:flex; flex-direction:column; align-items:center; gap:1px; min-width:52px; }
+.qs-label { font-size:10px; color:var(--dim); }
+.qs-val { font-size:12px; font-weight:600; font-variant-numeric:tabular-nums; }
+.chart-fill { flex:1; min-height:400px; width:100%; }
+
+/* Score card */
+.score-label { font-size:20px; font-weight:800; font-variant-numeric:tabular-nums; }
+.score-desc { text-align:center; margin:-6px 0 8px; font-size:13px; }
+.score-breakdown { display:flex; flex-direction:column; gap:5px; }
+.score-bar-item { display:flex; align-items:center; gap:8px; font-size:11px; }
+.score-bar-label { width:64px; color:var(--sub); flex-shrink:0; }
+.score-bar-track { flex:1; height:6px; background:var(--panel2); border-radius:3px; overflow:hidden; }
+.score-bar-fill { height:100%; border-radius:3px; transition:width .5s; }
+.score-bar-num { width:22px; text-align:right; color:var(--text); font-weight:600; font-variant-numeric:tabular-nums; }
+.signal-box { display:flex; gap:8px; margin-top:10px; justify-content:center; }
+.signal-item {
+  display:flex; align-items:center; gap:4px; background:var(--panel2);
+  border:1px solid var(--border-soft); border-radius:8px; padding:4px 10px; font-size:11px;
+}
+.signal-period { color:var(--dim); }
+
+/* Indicator card */
+.indicator-content { display:flex; flex-direction:column; gap:8px; }
+.ind-sec { font-size:11px; color:var(--blue); font-weight:700; margin-top:2px; display:flex; align-items:center; gap:6px; }
+.ind-sec::after { content:''; flex:1; height:1px; background:var(--border-soft); }
+.indicator-grid { display:grid; grid-template-columns:1fr 1fr; gap:6px 10px; }
+.col-left .indicator-grid { grid-template-columns:1fr; }
+.ind-item {
+  display:flex; justify-content:space-between; align-items:center; gap:6px;
+  background:var(--panel2); border:1px solid var(--border-soft);
+  border-radius:7px; padding:5px 9px; font-size:12px; min-width:0;
+}
+.ind-name { color:var(--sub); white-space:nowrap; }
+.ind-val { font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.tag {
+  font-size:10px; padding:1px 6px; border-radius:4px; font-weight:700; margin-left:4px;
+}
+.tag-buy { background:var(--red-bg); color:var(--red); }
+.tag-sell { background:var(--green-bg); color:var(--green); }
+.tag-hold { background:rgba(240,185,11,.14); color:var(--gold); }
+.tag-strong { background:var(--purple-bg); color:var(--purple); }
+
+/* Money card */
+.mp-badge {
+  text-align:center; font-size:14px; font-weight:800; padding:8px;
+  border-radius:9px; margin-bottom:8px;
+}
+.mp-row {
+  display:flex; justify-content:space-between; align-items:center;
+  font-size:12px; padding:4px 2px; border-bottom:1px dashed var(--border-soft);
+}
+.mp-row:last-child { border-bottom:none; }
+.mp-reasons { display:flex; flex-wrap:wrap; gap:4px; margin:6px 0; }
+.reason-chip {
+  font-size:10px; padding:2px 7px; border-radius:5px;
+  background:var(--panel2); border:1px solid var(--border-soft); color:var(--sub);
+}
+.mp-grid { display:grid; grid-template-columns:1fr 1fr; gap:6px 10px; margin-top:6px; }
+.mp-cell {
+  background:var(--panel2); border:1px solid var(--border-soft);
+  border-radius:7px; padding:6px 9px; text-align:center;
+}
+.mp-cell-label { font-size:10px; color:var(--dim); }
+.mp-cell-val { font-size:13px; font-weight:800; font-variant-numeric:tabular-nums; }
+.mp-signals { display:flex; flex-direction:column; gap:5px; margin-top:8px; }
+.mp-signal { display:flex; align-items:center; gap:7px; font-size:12px; color:var(--sub); }
+.dot { width:7px; height:7px; border-radius:50%; flex-shrink:0; }
+.dot.ok { background:var(--red); }
+.dot.warn { background:var(--gold); }
+.dot.bad { background:var(--green); }
+
+/* Trade card */
+.trade-action {
+  text-align:center; border-radius:10px; padding:12px; margin-bottom:8px;
+}
+.trade-action .ta-label { font-size:22px; font-weight:900; letter-spacing:2px; }
+.trade-action .ta-score { font-size:11px; opacity:.85; margin-top:2px; }
+.trade-action.buy { background:var(--red-bg); border:1px solid rgba(255,77,79,.4); color:var(--red); }
+.trade-action.buy-strong { background:linear-gradient(135deg, rgba(255,77,79,.25), rgba(255,77,79,.1)); border:1px solid var(--red); color:var(--red); }
+.trade-action.sell { background:var(--green-bg); border:1px solid rgba(0,196,140,.4); color:var(--green); }
+.trade-action.sell-strong { background:linear-gradient(135deg, rgba(0,196,140,.25), rgba(0,196,140,.1)); border:1px solid var(--green); color:var(--green); }
+.trade-action.hold { background:var(--orange-bg); border:1px solid rgba(255,159,10,.4); color:var(--orange); }
+.trends-row { display:flex; gap:8px; margin-bottom:8px; }
+.trend-item {
+  flex:1; background:var(--panel2); border:1px solid var(--border-soft);
+  border-radius:8px; padding:7px; text-align:center;
+}
+.trend-period { display:block; font-size:10px; color:var(--dim); }
+.trend-val { font-size:14px; font-weight:800; }
+.risk-line {
+  display:flex; align-items:center; gap:6px; font-size:12px;
+  padding:7px 10px; border-radius:8px; margin-bottom:8px;
+}
+.risk-line.risk-high { background:var(--red-bg); color:var(--red); }
+.risk-line.risk-mid { background:var(--orange-bg); color:var(--orange); }
+.risk-line.risk-low { background:var(--green-bg); color:var(--green); }
+.risk-line.risk-normal { background:var(--blue-bg); color:var(--blue); }
+.trade-reasons { display:flex; flex-direction:column; gap:5px; max-height:210px; overflow-y:auto; }
+.trade-reason { display:flex; align-items:flex-start; gap:7px; font-size:12px; color:var(--sub); }
+.trade-reason-tag {
+  flex-shrink:0; font-size:10px; padding:1px 6px; border-radius:4px; font-weight:700; margin-top:1px;
+}
+.trade-reason-tag.bull { background:var(--red-bg); color:var(--red); }
+.trade-reason-tag.bear { background:var(--green-bg); color:var(--green); }
+.trade-reason-tag.neutral { background:rgba(240,185,11,.14); color:var(--gold); }
+
+/* Sector row */
+.sector-row {
+  display:grid; grid-template-columns:1fr 1fr; gap:14px;
+  padding:0 20px 14px;
+}
+@media (max-width: 860px) { .sector-row { grid-template-columns:1fr; } }
+.sector-chart { height:300px; width:100%; }
+
+/* Misc */
+.error-banner {
+  margin:12px 20px 0; background:var(--red-bg); border:1px solid rgba(255,77,79,.4);
+  color:var(--red); border-radius:10px; padding:10px 14px; font-size:12px;
+  display:flex; align-items:center; justify-content:space-between; gap:10px;
+}
+.error-banner button {
+  background:transparent; border:1px solid var(--red); color:var(--red);
+  padding:3px 12px; border-radius:6px; cursor:pointer; font-size:11px;
+}
+.toast-box { position: fixed; top: 64px; right: 18px; z-index: 2000; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+.toast { pointer-events: auto; background: var(--panel); border: 1px solid var(--border); border-left: 3px solid var(--blue); border-radius: 10px; padding: 11px 15px; box-shadow: var(--shadow); cursor: pointer; max-width: 330px; font-size: 13px; line-height: 1.5; animation: toastIn .3s ease; }
+.toast:hover { border-color: var(--gold); }
+.toast-risk { border-left-color: var(--orange); }
+.toast-buy { border-left-color: var(--red); }
+.toast-volume { border-left-color: var(--blue); }
+.toast-safe { border-left-color: var(--green); }
+@keyframes toastIn { from { opacity: 0; transform: translateX(30px); } to { opacity: 1; transform: translateX(0); } }
+
+.footer {
+  text-align:center; color:var(--dim); font-size:11px;
+  padding:14px 20px 22px; border-top:1px solid var(--border-soft); margin-top:6px;
+}
+.src-badge { font-size:10px; color:var(--dim); background:var(--panel2); border:1px solid var(--border-soft); border-radius:5px; padding:2px 8px; }
+
+/* Board card */
+.board-sec { font-size:11px; color:var(--blue); font-weight:700; margin:5px 0 2px; display:flex; align-items:center; gap:6px; }
+.board-sec::after { content:''; flex:1; height:1px; background:var(--border-soft); }
+.board-row { display:flex; align-items:center; gap:6px; font-size:12px; padding:4px 2px; border-bottom:1px dashed var(--border-soft); }
+.board-row:last-child { border-bottom:none; }
+.board-name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--sub); }
+.board-pct { width:60px; text-align:right; font-weight:700; font-variant-numeric:tabular-nums; flex-shrink:0; }
+.board-flow { width:66px; text-align:right; font-weight:600; font-variant-numeric:tabular-nums; flex-shrink:0; }
+</style>
+</head>
+<body>
+
+<header class="header">
+  <div class="brand">
+    <span class="brand-icon">📈</span>
+    <span class="brand-name">实时股票指标看板</span>
+    <span class="brand-sub">A-INDICATOR LIVE</span>
+  </div>
+  <div class="search-box">
+    <input id="searchInput" class="search-input" type="text" autocomplete="off"
+           placeholder="输入股票名称 / 6位代码搜索，如：茅台 或 600519" />
+    <button class="search-btn" onclick="doSearch()" title="搜索">🔍</button>
+    <div id="suggestList" class="suggest-list"></div>
+  </div>
+  <div class="status-box">
+    <span id="marketStatusDot" class="status-dot closed"></span>
+    <span id="marketStatusText" class="status-text">--</span>
+    <span id="countdownText" class="countdown"></span>
+  </div>
+  <div class="header-right">
+    <span id="clockText" class="clock">--:--:--</span>
+    <button id="refreshBtn" class="refresh-btn" onclick="manualRefresh()" title="立即刷新全部数据">⟳</button>
+  </div>
+</header>
+
+<div id="toastBox" class="toast-box"></div>
+
+<div class="history-row" id="historyRow" style="display:none">
+  <span class="history-label">最近查看：</span>
+  <span id="historyChips" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;"></span>
+</div>
+
+<div class="index-strip" id="indexStrip">
+  <div class="index-card"><span class="index-name">加载中...</span></div>
+</div>
+
+<div id="errorBanner" class="error-banner" style="display:none"></div>
+
+<main class="main">
+  <aside class="col-left">
+    <div class="card">
+      <div class="card-head">
+        <span class="card-title">📋 自选股</span>
+        <button id="watchlistAddBtn" class="mini-btn" onclick="addCurrentToWatchlist()" disabled>＋ 加入自选</button>
+      </div>
+      <div id="watchlistList" class="watchlist-list"></div>
+    </div>
+
+    <div class="card" id="indicatorCard">
+      <div class="card-head">
+        <span class="card-title">📊 技术指标</span>
+        <span id="srcBadge" class="src-badge">数据源：--</span>
+      </div>
+      <div id="indicatorContent" class="indicator-content"></div>
+    </div>
+  </aside>
+
+  <section class="col-center">
+    <div class="card chart-card">
+      <div class="card-head chart-head">
+        <div class="chart-title-block">
+          <span id="chartTitleText" class="chart-title">分时图 · 当日走势</span>
+          <span id="chartStockTag" class="chart-stock-tag">--</span>
+        </div>
+        <div class="tabs" id="chartTabs">
+          <button class="tab active" data-mode="minute" onclick="switchChartMode('minute')">分时</button>
+          <button class="tab" data-mode="day" onclick="switchChartMode('day')">日K</button>
+          <button class="tab" data-mode="week" onclick="switchChartMode('week')">周K</button>
+          <button class="tab" data-mode="month" onclick="switchChartMode('month')">月K</button>
+        </div>
+      </div>
+      <div class="quote-strip" id="quoteStrip">
+        <div class="qs-main">
+          <span id="qsName" class="qs-name">--</span>
+          <span id="qsCode" class="qs-code">--</span>
+          <span id="qPrice" class="qs-price">--</span>
+          <span id="qChange" class="qs-change">--</span>
+        </div>
+        <div class="qs-grid" id="qsGrid">
+          <div class="qs-item"><span class="qs-label">今开</span><span class="qs-val" id="qOpen">--</span></div>
+          <div class="qs-item"><span class="qs-label">昨收</span><span class="qs-val" id="qPrevClose">--</span></div>
+          <div class="qs-item"><span class="qs-label">最高</span><span class="qs-val" id="qHigh">--</span></div>
+          <div class="qs-item"><span class="qs-label">最低</span><span class="qs-val" id="qLow">--</span></div>
+          <div class="qs-item"><span class="qs-label">成交量</span><span class="qs-val" id="qVol">--</span></div>
+          <div class="qs-item"><span class="qs-label">成交额</span><span class="qs-val" id="qAmount">--</span></div>
+          <div class="qs-item"><span class="qs-label">换手率</span><span class="qs-val" id="qTurnover">--</span></div>
+          <div class="qs-item"><span class="qs-label">量比</span><span class="qs-val" id="qLiangbi">--</span></div>
+          <div class="qs-item"><span class="qs-label">更新时间</span><span class="qs-val" id="qTime" style="color:var(--dim);font-size:10px;">--</span></div>
+        </div>
+      </div>
+      <div id="mainChart" class="chart-fill"></div>
+    </div>
+
+    <div class="center-cards">
+      <div class="card" id="moneyCard">
+        <div class="card-head"><span class="card-title">💰 量价资金分析</span></div>
+        <div id="moneyContent"></div>
+      </div>
+      <div class="card" id="tradeCard">
+        <div class="card-head"><span class="card-title">🧭 交易决策引擎</span></div>
+        <div id="tradeContent"></div>
+      </div>
+      <div class="card" id="fiveDayFlowCard">
+        <div class="card-head"><span class="card-title">📈 5日资金流热门板块</span></div>
+        <div id="fiveDayFlowChart" class="five-day-chart"></div>
+      </div>
+      <div class="card" id="realtimeFlowCard">
+        <div class="card-head"><span class="card-title">⚡ 实时资金流入板块</span></div>
+        <div id="realtimeFlowChart" class="realtime-chart"></div>
+      </div>
+    </div>
+  </section>
+
+  <aside class="col-right">
+    <div class="card" id="scoreCard">
+      <div class="card-head">
+        <span class="card-title">🎯 综合强弱评分</span>
+        <span id="scoreLabel" class="score-label">--</span>
+      </div>
+      <div id="scoreRing" style="height:172px;width:100%;"></div>
+      <div id="scoreDesc" class="score-desc">--</div>
+      <div id="scoreBreakdown" class="score-breakdown"></div>
+      <div id="signalBox" class="signal-box"></div>
+    </div>
+
+    <div class="card" id="boardCard">
+      <div class="card-head"><span class="card-title">🏢 所属板块</span></div>
+      <div id="boardContent"></div>
+    </div>
+  </aside>
+</main>
+
+<section class="sector-row">
+  <div class="card sector-card"><div id="moneyInChart" class="sector-chart"></div></div>
+  <div class="card sector-card"><div id="moneyOutChart" class="sector-chart"></div></div>
+</section>
+
+<footer class="footer">
+  数据来源：腾讯财经 / 东方财富公开接口（JSONP/直连） · 所有内容仅供研究参考，不构成投资建议 · 行情数据可能存在延迟或受限
+</footer>
+
+<script src="stock-core.js"></script>
+</body>
+</html>
