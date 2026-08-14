@@ -2129,10 +2129,20 @@ async function runWatchMonitor() {
         let data, indicators, score, dumpRisk, money;
         const isCurrent = pendingStock && pendingStock.fullCode === s.fullCode;
         if (isCurrent && klineStore['day'] && klineStore['day'].data && klineStore['day'].data.length >= 40) {
-          data = klineStore['day'].data;
-          indicators = klineStore['day'].indicators;
-          score = klineStore['day'].scoreResult || calcStrengthScore(data, indicators);
-          dumpRisk = klineStore['day'].dumpRisk || calcDumpRisk(data, indicators);
+          // 与交易决策同步：用实时价 patch 最后一根K线并重算（避免监控与决策不同步）
+          data = klineStore['day'].data.map(x => Object.assign({}, x));
+          if (currentQuote && currentQuote.f43 != null) {
+            const lk = data[data.length - 1];
+            lk.close = currentQuote.f43;
+            if (currentQuote.f43 > lk.high) lk.high = currentQuote.f43;
+            if (currentQuote.f43 < lk.low) lk.low = currentQuote.f43;
+            lk.volume = currentQuote.f47;
+            lk.change = currentQuote.f169;
+            lk.changePct = currentQuote.f170;
+          }
+          indicators = computeIndicators(data);
+          score = calcStrengthScore(data, indicators);
+          dumpRisk = calcDumpRisk(data, indicators);
           money = calcMoneyFlow(data, currentQuote || {}, currentActiveData || {});
         } else {
           data = await fetchKline(s.secid, s.fullCode, 'day', 120);

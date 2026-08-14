@@ -414,8 +414,9 @@ body { font-size: 14px; -webkit-tap-highlight-color: transparent; }
 .index-card { padding: 8px 10px; }
 .index-point { font-size: 14px; }
 
-/* 主布局：单列，顺序 图表 → 分析 → 自选/指标 */
+/* 主布局：单列，顺序 自选股 → 图表 → 分析 → 技术指标 */
 .main { display: flex; flex-direction: column; gap: 12px; padding: 12px 10px; align-items: stretch; }
+.watchlist-card-top { order: 0; }
 .col-center { order: 1; }
 .col-right { order: 2; }
 .col-left { order: 3; }
@@ -487,6 +488,13 @@ body { font-size: 14px; -webkit-tap-highlight-color: transparent; }
     <span id="marketStatusDot" class="status-dot closed"></span>
     <span id="marketStatusText" class="status-text">--</span>
     <span id="countdownText" class="countdown"></span>
+    <select id="monitorInterval" class="monitor-select" onchange="setMonitorInterval(this.value)" title="自选股监控频率">
+      <option value="10000">🔔10秒</option>
+      <option value="15000" selected>🔔15秒</option>
+      <option value="30000">🔔30秒</option>
+      <option value="60000">🔔1分</option>
+      <option value="120000">🔔2分</option>
+    </select>
   </div>
   <div class="header-right">
     <span id="clockText" class="clock">--:--:--</span>
@@ -508,25 +516,15 @@ body { font-size: 14px; -webkit-tap-highlight-color: transparent; }
 <div id="errorBanner" class="error-banner" style="display:none"></div>
 
 <main class="main">
-  <aside class="col-left">
-    <div class="card">
-      <div class="card-head">
-        <span class="card-title">📋 自选股</span>
-        <button id="watchlistAddBtn" class="mini-btn" onclick="addCurrentToWatchlist()" disabled>＋ 加入自选</button>
-      </div>
-      <div class="monitor-row">
-        <span class="monitor-label">🔔 监控频率</span>
-        <select id="monitorInterval" class="monitor-select" onchange="setMonitorInterval(this.value)">
-          <option value="10000">10秒（极速）</option>
-          <option value="15000" selected>15秒（最快）</option>
-          <option value="30000">30秒（推荐）</option>
-          <option value="60000">1分钟</option>
-          <option value="120000">2分钟</option>
-        </select>
-      </div>
-      <div id="watchlistList" class="watchlist-list"></div>
+  <div class="card watchlist-card-top">
+    <div class="card-head">
+      <span class="card-title">📋 自选股</span>
+      <button id="watchlistAddBtn" class="mini-btn" onclick="addCurrentToWatchlist()" disabled>＋ 加入自选</button>
     </div>
+    <div id="watchlistList" class="watchlist-list"></div>
+  </div>
 
+  <aside class="col-left">
     <div class="card" id="indicatorCard">
       <div class="card-head">
         <span class="card-title">📊 技术指标</span>
