@@ -514,6 +514,16 @@ body { font-size: 14px; -webkit-tap-highlight-color: transparent; }
         <span class="card-title">📋 自选股</span>
         <button id="watchlistAddBtn" class="mini-btn" onclick="addCurrentToWatchlist()" disabled>＋ 加入自选</button>
       </div>
+      <div class="monitor-row">
+        <span class="monitor-label">🔔 监控频率</span>
+        <select id="monitorInterval" class="monitor-select" onchange="setMonitorInterval(this.value)">
+          <option value="10000">10秒（极速）</option>
+          <option value="15000" selected>15秒（最快）</option>
+          <option value="30000">30秒（推荐）</option>
+          <option value="60000">1分钟</option>
+          <option value="120000">2分钟</option>
+        </select>
+      </div>
       <div id="watchlistList" class="watchlist-list"></div>
     </div>
 

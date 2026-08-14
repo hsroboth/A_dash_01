@@ -32,6 +32,7 @@ let watchMonitorState = {};
 let watchMonitorInitialized = false;
 let watchMonitorBusy = false;
 let notifySeq = 0;
+let monitorIntervalMs = 15000; // 自选股监控扫描间隔（毫秒），可在页面调整
 let echartsLoaded = false;
 
 /* ---------------------- 工具函数 ---------------------- */
@@ -2094,6 +2095,12 @@ async function refreshWatchlistPrices() {
 }
 
 /* ---------------------- 自选股监控提醒 ---------------------- */
+function setMonitorInterval(val) {
+  monitorIntervalMs = parseInt(val, 10) || 15000;
+  try { localStorage.setItem('monitorIntervalMs', String(monitorIntervalMs)); } catch (e) {}
+  timerLast.monitor = 0; // 立即按新频率对齐下一轮
+}
+
 function notify(text, stock, type) {
   const box = document.getElementById('toastBox');
   if (!box) return;
@@ -2102,8 +2109,11 @@ function notify(text, stock, type) {
   div.className = 'toast ' + (type || '');
   div.id = id;
   div.textContent = text;
-  div.title = '点击查看该股票';
-  div.onclick = function () { analyzeStock(stock.secid, stock.name, stock.fullCode); div.remove(); };
+  div.title = stock ? '点击查看该股票' : '';
+  div.onclick = function () {
+    if (stock) { analyzeStock(stock.secid, stock.name, stock.fullCode); }
+    div.remove();
+  };
   box.appendChild(div);
   setTimeout(function () { const el = document.getElementById(id); if (el) el.remove(); }, 8000);
 }
@@ -2147,6 +2157,11 @@ async function runWatchMonitor() {
           else if (!now.dump && prev.dump) notify('✅ ' + name + ' 砸盘风险解除（' + dumpRisk.total + '分 · ' + dumpRisk.level + '）', s, 'toast-safe');
           if (now.buy && !prev.buy) notify('🔴 ' + name + ' 转为买入建议（' + signal.action + '，综合 ' + signal.score + '分）', s, 'toast-buy');
           if (now.volumeUp && !prev.volumeUp) notify('📈 ' + name + ' 出现放量上涨信号', s, 'toast-volume');
+        } else {
+          // 首次扫描：对已处于触发状态的股票也立即提示（打开页面即可看到当前信号）
+          if (now.dump) notify('⚠️ ' + name + ' 当前处于砸盘出货风险（' + dumpRisk.total + '分 · ' + dumpRisk.level + '）', s, 'toast-risk');
+          if (now.buy) notify('🔴 ' + name + ' 当前为买入建议（' + signal.action + '）', s, 'toast-buy');
+          if (now.volumeUp) notify('📈 ' + name + ' 当前处于放量上涨', s, 'toast-volume');
         }
         watchMonitorState[code] = now;
       } catch (e) { /* 单只失败忽略 */ }
@@ -2426,7 +2441,7 @@ function tick() {
   if (pendingStock && now - timerLast.board >= midMs) { timerLast.board = now; loadAndRenderBoards(pendingStock.secid); }
   if (now - timerLast.fiveDay >= (trading ? 60000 : 300000)) { timerLast.fiveDay = now; refreshFiveDayFlow(); }
   if (now - timerLast.realtime >= (trading ? 10000 : 60000)) { timerLast.realtime = now; refreshRealtimeFlow(); }
-  if (now - timerLast.monitor >= (trading ? 60000 : 300000)) { timerLast.monitor = now; runWatchMonitor(); }
+  if (now - timerLast.monitor >= (trading ? monitorIntervalMs : 60000)) { timerLast.monitor = now; runWatchMonitor(); }
   updateClock();
 }
 
@@ -2528,6 +2543,16 @@ function initApp() {
   renderWatchlist();
   renderWelcome();
   updateClock();
+
+  // 恢复监控频率设置
+  try { const saved = parseInt(localStorage.getItem('monitorIntervalMs'), 10); if (saved > 0) monitorIntervalMs = saved; } catch (e) {}
+  const miSel = document.getElementById('monitorInterval');
+  if (miSel) miSel.value = String(monitorIntervalMs);
+
+  // 监控启动提示（验证弹窗机制正常）
+  setTimeout(function () {
+    notify('🔔 自选股监控已启动：砸盘出货 / 买入建议 / 放量上涨 信号变化时会弹窗提醒', null, 'toast-volume');
+  }, 1500);
 
   // 默认自选股
   const list = getWatchlist();

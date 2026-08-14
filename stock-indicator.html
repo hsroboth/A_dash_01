@@ -189,6 +189,11 @@ body {
 .mini-btn:hover:not(:disabled) { background:rgba(77,163,255,.22); }
 .mini-btn:disabled { opacity:.4; cursor:not-allowed; }
 
+/* Monitor interval */
+.monitor-row { display:flex; align-items:center; gap:8px; padding:6px 2px; margin-bottom:6px; border-bottom:1px solid var(--border-soft); }
+.monitor-label { font-size:11px; color:var(--sub); white-space:nowrap; }
+.monitor-select { flex:1; background:var(--panel2); border:1px solid var(--border-soft); border-radius:7px; color:var(--text); font-size:12px; padding:5px 8px; outline:none; }
+
 /* Watchlist */
 .watchlist-list { display:flex; flex-direction:column; gap:6px; max-height: calc(100vh - 210px); overflow-y:auto; padding-right:2px; }
 .watchlist-empty { text-align:center; color:var(--dim); padding:26px 0; font-size:12px; }
@@ -434,6 +439,16 @@ body {
       <div class="card-head">
         <span class="card-title">📋 自选股</span>
         <button id="watchlistAddBtn" class="mini-btn" onclick="addCurrentToWatchlist()" disabled>＋ 加入自选</button>
+      </div>
+      <div class="monitor-row">
+        <span class="monitor-label">🔔 监控频率</span>
+        <select id="monitorInterval" class="monitor-select" onchange="setMonitorInterval(this.value)">
+          <option value="10000">10秒（极速）</option>
+          <option value="15000" selected>15秒（最快）</option>
+          <option value="30000">30秒（推荐）</option>
+          <option value="60000">1分钟</option>
+          <option value="120000">2分钟</option>
+        </select>
       </div>
       <div id="watchlistList" class="watchlist-list"></div>
     </div>
