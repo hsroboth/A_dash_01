@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>股票看板</title>
+<script>
+(function () {
+  var ua = navigator.userAgent;
+  var isMobile = /Android|iPhone|iPad|iPod|Mobile|Mobi/i.test(ua);
+  location.replace(isMobile ? 'stock-indicator-mobile.html' : 'stock-indicator.html');
+})();
+</script>
+</head>
+<body style="background:#0a0e14;color:#8b9ab0;font-family:sans-serif;text-align:center;padding-top:60px;">
+  <p>正在跳转…</p>
+  <p style="font-size:14px;">
+    <a href="stock-indicator-mobile.html" style="color:#4da3ff;">手机版</a>
+    &nbsp;·&nbsp;
+    <a href="stock-indicator.html" style="color:#4da3ff;">桌面版</a>
+  </p>
+</body>
+</html>
