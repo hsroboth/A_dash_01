@@ -32,6 +32,8 @@ let watchMonitorState = {};
 let watchMonitorInitialized = false;
 let watchMonitorBusy = false;
 let notifySeq = 0;
+let highlightDate = null; // 点击提醒记录后，K线高亮该日期
+let highlightMinute = null; // 点击提醒记录后，分时图竖线标记该时刻
 let monitorIntervalMs = 15000; // 自选股监控扫描间隔（毫秒），可在页面调整
 let echartsLoaded = false;
 
@@ -1513,8 +1515,10 @@ function renderMinuteChartFull(md, fullCode) {
     volumes: minutes.map(m => m.volume),
     lastTime: minutes[minutes.length - 1].time,
     cur: cur,
-    up: cur >= base
+    up: cur >= base,
+    highlightMinute: highlightMinute || null
   };
+  highlightMinute = null; // 已存入 state，清除全局
   inst.setOption(minuteOption(), true);
 }
 
@@ -1623,7 +1627,13 @@ function minuteOption() {
         markLine: {
           symbol: 'none', silent: true,
           lineStyle: { color: '#f0b90b', type: 'dashed', width: 1 },
-          data: [{ yAxis: base, label: { formatter: '昨收 ' + fmt(base), color: '#f0b90b', position: 'insideEndTop', fontSize: 10 } }]
+          data: [
+            { yAxis: base, label: { formatter: '昨收 ' + fmt(base), color: '#f0b90b', position: 'insideEndTop', fontSize: 10 } }
+          ].concat((st.highlightMinute && st.times.indexOf(st.highlightMinute) >= 0) ? [{
+            xAxis: st.highlightMinute,
+            lineStyle: { color: '#ff9f0a', width: 1.5 },
+            label: { formatter: '提醒 ' + st.highlightMinute, color: '#ff9f0a', fontSize: 10, position: 'insideEndTop' }
+          }] : [])
         },
         markPoint: {
           symbol: 'pin', symbolSize: 26,
@@ -1745,7 +1755,13 @@ function renderKlineChart(store) {
           color: '#ff4d4f', color0: '#00c48c',
           borderColor: '#ff4d4f', borderColor0: '#00c48c'
         },
-        barWidth: '62%'
+        barWidth: '62%',
+        markLine: (highlightDate && dates.indexOf(highlightDate) >= 0) ? {
+          symbol: 'none',
+          lineStyle: { color: '#f0b90b', type: 'dashed', width: 1.5 },
+          label: { formatter: '提醒日 ' + highlightDate, color: '#f0b90b', fontSize: 10, position: 'insideEndTop' },
+          data: [{ xAxis: highlightDate }]
+        } : undefined
       },
       mkLine('MA5', ind.ma5, '#f0b90b', 0),
       mkLine('MA10', ind.ma10, '#4da3ff', 0),
@@ -1771,6 +1787,7 @@ function renderKlineChart(store) {
       { name: 'KDJ-J', type: 'line', data: ind.kdjJ, symbol: 'none', xAxisIndex: 3, yAxisIndex: 3, lineStyle: { width: 1, color: '#e2e9f3', opacity: 0.7 } }
     ]
   }, true);
+  highlightDate = null; // 高亮已应用，清除（下次点击记录再设置）
   // 记住用户缩放，实时刷新时不重置
   inst.off('datazoom');
   inst.on('datazoom', () => {
@@ -2044,9 +2061,11 @@ function renderWatchlist() {
     const pct = data ? (data.change >= 0 ? '+' : '') + fmt(data.change) + '%' : '--';
     const pctCls = data ? (data.change >= 0 ? 'up' : 'down') : '';
     const displayName = (data && data.name) ? data.name : s.name;
+    const mon = watchMonitorState[s.code];
+    const star = (mon && mon.action === '强烈买入') ? ' <span class="wl-star" title="强烈买入">⭐</span>' : '';
     return `<div class="watchlist-item${active}" onclick="analyzeStock('${jsStr(s.secid)}','${jsStr(displayName)}','${jsStr(s.fullCode)}')">
       <div class="watchlist-info">
-        <div class="watchlist-name">${esc(displayName)}</div>
+        <div class="watchlist-name">${esc(displayName)}${star}</div>
         <div class="watchlist-code">${esc(s.code)}</div>
       </div>
       <div class="watchlist-price-box">
@@ -2101,6 +2120,98 @@ function setMonitorInterval(val) {
   timerLast.monitor = 0; // 立即按新频率对齐下一轮
 }
 
+const ALERT_HISTORY_KEY = 'stockAlertHistory';
+const MAX_ALERT_HISTORY = 60;
+
+function formatAlertTime(ts) {
+  const d = new Date(ts);
+  const m = (d.getMonth() + 1).toString().padStart(2, '0');
+  const day = d.getDate().toString().padStart(2, '0');
+  const hh = d.getHours().toString().padStart(2, '0');
+  const mm = d.getMinutes().toString().padStart(2, '0');
+  return m + '-' + day + ' ' + hh + ':' + mm;
+}
+
+function recordAlert(stock, type, text) {
+  if (!stock) return;
+  let history = [];
+  try { history = JSON.parse(localStorage.getItem(ALERT_HISTORY_KEY) || '[]'); } catch (e) {}
+  const now = new Date();
+  const timeStr = now.getHours().toString().padStart(2, '0') + ':' + now.getMinutes().toString().padStart(2, '0');
+  history.unshift({ time: now.getTime(), timeStr: timeStr, date: now.toISOString().slice(0, 10), secid: stock.secid, code: stock.code, name: stock.name || stock.code, fullCode: stock.fullCode, type: type, text: text });
+  // 当天的记录全部保留，仅对历史日期记录做数量上限（避免当天的提醒被挤掉）
+  const today = now.toISOString().slice(0, 10);
+  const todayItems = history.filter(h => h.date === today);
+  const pastItems = history.filter(h => h.date !== today);
+  history = todayItems.concat(pastItems.slice(0, MAX_ALERT_HISTORY));
+  try { localStorage.setItem(ALERT_HISTORY_KEY, JSON.stringify(history)); } catch (e) {}
+  renderAlertHistory();
+}
+
+function clearAlertHistory() {
+  try { localStorage.removeItem(ALERT_HISTORY_KEY); } catch (e) {}
+  renderAlertHistory();
+}
+
+function focusAlertGroup(code) {
+  if (!code) return;
+  const list = document.getElementById('alertHistoryList');
+  if (!list) return;
+  const group = document.getElementById('alert-group-' + code);
+  if (!group) return;
+  list.querySelectorAll('.alert-history-group').forEach(g => g.classList.remove('alert-group-active'));
+  group.classList.add('alert-group-active');
+  const listTop = list.getBoundingClientRect().top;
+  const groupTop = group.getBoundingClientRect().top;
+  list.scrollTop += (groupTop - listTop) - 4;
+}
+
+function jumpToAlert(secid, name, fullCode, date, timeStr) {
+  highlightDate = date || null;
+  highlightMinute = timeStr || null;
+  currentChartMode = 'minute';
+  document.querySelectorAll('#chartTabs .tab').forEach(t => t.classList.toggle('active', t.dataset.mode === 'minute'));
+  document.getElementById('chartTitleText').textContent = '分时图 · 当日走势（实时刷新）';
+  analyzeStock(secid, name, fullCode);
+}
+
+function renderAlertHistory() {
+  const el = document.getElementById('alertHistoryList');
+  if (!el) return;
+  let history = [];
+  try { history = JSON.parse(localStorage.getItem(ALERT_HISTORY_KEY) || '[]'); } catch (e) {}
+  if (!history.length) {
+    el.innerHTML = '<div class="alert-history-empty">暂无提醒记录</div>';
+    return;
+  }
+  // 按股票分组存放
+  const groups = {};
+  for (const h of history) {
+    if (!groups[h.code]) groups[h.code] = { name: h.name, secid: h.secid, fullCode: h.fullCode, items: [] };
+    groups[h.code].items.push(h);
+  }
+  el.innerHTML = Object.keys(groups).map(code => {
+    const g = groups[code];
+    const items = g.items.map(h => {
+      const clickable = h.secid && h.fullCode;
+      let tStr = h.timeStr || '';
+      if (!tStr && h.time) {
+        const td = new Date(h.time);
+        tStr = td.getHours().toString().padStart(2, '0') + ':' + td.getMinutes().toString().padStart(2, '0');
+      }
+      const onClick = clickable ? `onclick="jumpToAlert('${jsStr(h.secid)}','${jsStr(h.name)}','${jsStr(h.fullCode)}','${jsStr(h.date || '')}','${jsStr(tStr)}')"` : '';
+      return `<div class="alert-history-item ${esc(h.type || '')}">
+        <span class="alert-history-time">${formatAlertTime(h.time)}</span>
+        <span class="alert-history-text" ${onClick}>${esc(h.text)}</span>
+      </div>`;
+    }).join('');
+    return `<div class="alert-history-group" id="alert-group-${esc(code)}">
+      <div class="alert-history-group-head">${esc(g.name)} <span class="alert-history-group-code">${esc(code)}</span></div>
+      ${items}
+    </div>`;
+  }).join('');
+}
+
 function notify(text, stock, type) {
   const box = document.getElementById('toastBox');
   if (!box) return;
@@ -2116,6 +2227,7 @@ function notify(text, stock, type) {
   };
   box.appendChild(div);
   setTimeout(function () { const el = document.getElementById(id); if (el) el.remove(); }, 8000);
+  if (stock) recordAlert(stock, type, text); // 记录提醒历史
 }
 
 // 监控自选股：砸盘出货风险 / 买入建议 / 放量上涨，信号由"未触发→触发"时弹窗提醒
@@ -2124,13 +2236,14 @@ async function runWatchMonitor() {
   watchMonitorBusy = true;
   try {
     const list = getWatchlist();
+    const period = effectivePeriod(); // 与交易决策卡片同周期，保证得分/决策一致
     for (const s of list.slice(0, 20)) {
       try {
         let data, indicators, score, dumpRisk, money;
         const isCurrent = pendingStock && pendingStock.fullCode === s.fullCode;
-        if (isCurrent && klineStore['day'] && klineStore['day'].data && klineStore['day'].data.length >= 40) {
+        if (isCurrent && klineStore[period] && klineStore[period].data && klineStore[period].data.length >= 40) {
           // 与交易决策同步：用实时价 patch 最后一根K线并重算（避免监控与决策不同步）
-          data = klineStore['day'].data.map(x => Object.assign({}, x));
+          data = klineStore[period].data.map(x => Object.assign({}, x));
           if (currentQuote && currentQuote.f43 != null) {
             const lk = data[data.length - 1];
             lk.close = currentQuote.f43;
@@ -2145,7 +2258,8 @@ async function runWatchMonitor() {
           dumpRisk = calcDumpRisk(data, indicators);
           money = calcMoneyFlow(data, currentQuote || {}, currentActiveData || {});
         } else {
-          data = await fetchKline(s.secid, s.fullCode, 'day', 120);
+          const cnt = period === 'day' ? 250 : 160;
+          data = await fetchKline(s.secid, s.fullCode, period, cnt);
           if (!data || data.length < 40) continue;
           indicators = computeIndicators(data);
           score = calcStrengthScore(data, indicators);
@@ -2154,23 +2268,29 @@ async function runWatchMonitor() {
         }
         const chase = calcChaseRisk(data, indicators);
         const signal = calcTradingSignal(data, indicators, score, dumpRisk, chase, money);
+        // 当前股票：弹窗触发时同步刷新决策栏，确保弹窗得分与决策栏在触发瞬间一致
+        if (isCurrent) renderRightPanels({ data: data, indicators: indicators });
         const code = s.code;
         const prev = watchMonitorState[code] || { dump: false, buy: false, volumeUp: false };
         const now = {
           dump: dumpRisk.total >= 45,
           buy: signal.action === '买入' || signal.action === '强烈买入',
-          volumeUp: money.pvPattern && money.pvPattern.label === '放量上涨'
+          sell: signal.action === '卖出' || signal.action === '强烈卖出',
+          volumeUp: money.pvPattern && money.pvPattern.label === '放量上涨',
+          action: signal.action
         };
         const name = s.name || s.code;
         if (watchMonitorInitialized) {
           if (now.dump && !prev.dump) notify('⚠️ ' + name + ' 砸盘出货风险升高（' + dumpRisk.total + '分 · ' + dumpRisk.level + '）', s, 'toast-risk');
           else if (!now.dump && prev.dump) notify('✅ ' + name + ' 砸盘风险解除（' + dumpRisk.total + '分 · ' + dumpRisk.level + '）', s, 'toast-safe');
           if (now.buy && !prev.buy) notify('🔴 ' + name + ' 转为买入建议（' + signal.action + '，综合 ' + signal.score + '分）', s, 'toast-buy');
+          if (now.sell && !prev.sell) notify('🟢 ' + name + ' 转为卖出建议（' + signal.action + '，综合 ' + signal.score + '分）', s, 'toast-sell');
           if (now.volumeUp && !prev.volumeUp) notify('📈 ' + name + ' 出现放量上涨信号', s, 'toast-volume');
         } else {
           // 首次扫描：对已处于触发状态的股票也立即提示（打开页面即可看到当前信号）
           if (now.dump) notify('⚠️ ' + name + ' 当前处于砸盘出货风险（' + dumpRisk.total + '分 · ' + dumpRisk.level + '）', s, 'toast-risk');
           if (now.buy) notify('🔴 ' + name + ' 当前为买入建议（' + signal.action + '）', s, 'toast-buy');
+          if (now.sell) notify('🟢 ' + name + ' 当前为卖出建议（' + signal.action + '）', s, 'toast-sell');
           if (now.volumeUp) notify('📈 ' + name + ' 当前处于放量上涨', s, 'toast-volume');
         }
         watchMonitorState[code] = now;
@@ -2178,6 +2298,7 @@ async function runWatchMonitor() {
       await sleep(250);
     }
     if (!watchMonitorInitialized) watchMonitorInitialized = true;
+    renderWatchlist(); // 刷新自选股的 ⭐ 标记
   } finally {
     watchMonitorBusy = false;
   }
@@ -2280,6 +2401,7 @@ async function analyzeStock(secid, name, fullCode) {
   }).catch(() => {});
 
   renderWatchlist();
+  focusAlertGroup(fullCode.slice(2));
   refreshWatchlistPrices();
   if (quote) saveHistory(quote.f58 || name, quote.f57, fullCode, secid);
 
@@ -2551,6 +2673,7 @@ function initApp() {
   bindSearch();
   renderHistoryChips();
   renderWatchlist();
+  renderAlertHistory();
   renderWelcome();
   updateClock();
 

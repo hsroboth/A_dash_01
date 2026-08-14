@@ -414,12 +414,13 @@ body { font-size: 14px; -webkit-tap-highlight-color: transparent; }
 .index-card { padding: 8px 10px; }
 .index-point { font-size: 14px; }
 
-/* 主布局：单列，顺序 自选股 → 图表 → 分析 → 技术指标 */
+/* 主布局：单列，顺序 自选股 → 提醒记录 → 图表 → 分析 → 技术指标 */
 .main { display: flex; flex-direction: column; gap: 12px; padding: 12px 10px; align-items: stretch; }
 .watchlist-card-top { order: 0; }
-.col-center { order: 1; }
-.col-right { order: 2; }
-.col-left { order: 3; }
+#alertHistoryCard { order: 1; }
+.col-center { order: 2; }
+.col-right { order: 3; }
+.col-left { order: 4; }
 .col-left, .col-right { gap: 12px; }
 
 /* 图表卡片 */
@@ -449,7 +450,7 @@ body { font-size: 14px; -webkit-tap-highlight-color: transparent; }
 .sector-chart { height: 260px; }
 
 /* 自选股列表 */
-.watchlist-list { max-height: 280px; }
+.watchlist-list { max-height: 244px; }
 
 /* 卡片统一 */
 .card { padding: 12px; }
@@ -522,6 +523,14 @@ body { font-size: 14px; -webkit-tap-highlight-color: transparent; }
       <button id="watchlistAddBtn" class="mini-btn" onclick="addCurrentToWatchlist()" disabled>＋ 加入自选</button>
     </div>
     <div id="watchlistList" class="watchlist-list"></div>
+  </div>
+
+  <div class="card" id="alertHistoryCard">
+    <div class="card-head">
+      <span class="card-title">🔔 提醒记录</span>
+      <button class="mini-btn" onclick="clearAlertHistory()">清空</button>
+    </div>
+    <div id="alertHistoryList" class="alert-history-list"></div>
   </div>
 
   <aside class="col-left">
