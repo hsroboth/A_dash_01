@@ -182,6 +182,9 @@ async function fetchTencentQuote(fullCode) {
         amp: +f[43],                          // 振幅%
         f7: +f[7], f8: +f[8],                 // 外盘 / 内盘（手）
         f69: +f[38],                          // 换手率别名
+        pb: +f[46] || 0,                      // 市净率
+        ztPrice: +f[47] || 0,                 // 涨停价
+        dtPrice: +f[48] || 0,                 // 跌停价
         _source: 'tencent'
       };
     } catch (e) { /* retry */ }
@@ -361,7 +364,8 @@ async function fetchMinuteData(fullCode) {
       for (const line of raw) {
         const parts = line.split(/\s+/);
         if (parts.length < 4) continue;
-        const time = parts[0];
+        let time = parts[0];
+        if (time.length < 4) time = time.padStart(4, '0'); // 规范化早盘 "930" -> "0930"
         const price = +parts[1];
         const vol = +parts[2];      // 股
         const amount = +parts[3];   // 元
@@ -559,7 +563,156 @@ async function loadAndRenderBoards(secid) {
 }
 
 /* ---------------------- 搜索（东财 searchapi） ---------------------- */
+// 拼音首字母映射（覆盖 A 股股票名常见用字）
+const PINYIN_INITIAL_MAP = {
+  '中':'z','国':'g','华':'h','银':'y','行':'h','证':'z','券':'q','保':'b','险':'x','茅':'m','台':'t','五':'w','粮':'l','液':'y',
+  '宁':'n','德':'d','时':'s','代':'d','比':'b','亚':'y','迪':'d','平':'p','安':'a','招':'z','商':'s','科':'k','技':'j','电':'d','子':'z',
+  '半':'b','导':'d','体':'t','材':'c','料':'l','药':'y','业':'y','生':'s','物':'w','能':'n','源':'y','新':'x','汽':'q','车':'c','医':'y',
+  '疗':'l','金':'j','融':'r','地':'d','产':'c','钢':'g','铁':'t','煤':'m','炭':'t','石':'s','油':'y','化':'h','工':'g','机':'j','械':'x',
+  '设':'s','备':'b','建':'j','筑':'z','交':'j','通':'t','运':'y','输':'s','航':'h','空':'k','天':'t','军':'j','软':'r','件':'j','信':'x',
+  '息':'x','网':'w','络':'l','讯':'x','家':'j','食':'s','品':'p','饮':'y','酒':'j','乳':'r','制':'z','纺':'f','织':'z','服':'f','装':'z',
+  '造':'z','纸':'z','印':'y','刷':'s','居':'j','零':'l','售':'s','批':'p','发':'f','贸':'m','易':'y','流':'l','港':'g','口':'k','城':'c',
+  '投':'t','环':'h','水':'s','务':'w','燃':'r','气':'q','力':'l','核':'h','光':'g','伏':'f','风':'f','储':'c','锂':'l','池':'c','芯':'x',
+  '片':'p','集':'j','成':'c','路':'l','显':'x','示':'s','面':'m','板':'b','学':'x','仪':'y','表':'b','检':'j','测':'c','认':'r','计':'j',
+  '算':'s','云':'y','人':'r','智':'z','大':'d','数':'s','据':'j','联':'l','区':'q','块':'k','链':'l','游':'y','戏':'x','传':'c','媒':'m',
+  '文':'w','影':'y','视':'s','出':'c','版':'b','教':'j','育':'y','培':'p','训':'x','旅':'l','店':'d','餐':'c','农':'n','林':'l','牧':'m',
+  '渔':'y','种':'z','养':'y','殖':'z','饲':'s','兽':'s','肥':'f','程':'c','勘':'k','察':'c','监':'j','理':'l','咨':'z','询':'x','服':'f',
+  '外':'w','包':'b','自':'z','动':'d','器':'q','无':'w','动':'d','船':'c','舶':'b','重':'z','武':'w','装':'z','互':'h','商':'s','创':'c',
+  '上':'s','海':'h','深':'s','北':'b','京':'j','广':'g','东':'d','江':'j','苏':'s','浙':'z','福':'f','湖':'h','南':'n','山':'s','西':'x',
+  '河':'h','川':'c','渝':'y','皖':'w','闽':'m','赣':'g','鲁':'l','豫':'y','鄂':'e','湘':'x','粤':'y','桂':'g','琼':'q','黔':'q','滇':'d',
+  '藏':'z','陕':'s','甘':'g','青':'q','蒙':'m','疆':'j','澳':'a','光':'g','明':'m','康':'k','美':'m','丽':'l','智':'z','慧':'h','仁':'r',
+  '恒':'h','瑞':'r','立':'l','永':'y','龙':'l','凤':'f','金':'j','海':'h','森':'s','正':'z','新':'x','隆':'l','泰':'t','达':'d','力':'l'
+};
+function getPinyinInitials(name) {
+  let result = '';
+  for (const ch of String(name || '')) {
+    result += PINYIN_INITIAL_MAP[ch] || ch.toLowerCase();
+  }
+  return result.toLowerCase();
+}
+
+// 全市场股票代码表（东财 clist 一次性拉取，本地缓存，供中文/拼音/代码本地解析）
+let allStocksCache = null;
+
+// 内置常用股票代码表（不依赖网络搜索接口的兜底）
+const BUILTIN_STOCKS = [
+  ['600519','贵州茅台'],['000858','五粮液'],['000568','泸州老窖'],['600809','山西汾酒'],['002304','洋河股份'],
+  ['300750','宁德时代'],['002594','比亚迪'],['601012','隆基绿能'],['300274','阳光电源'],['300014','亿纬锂能'],
+  ['002460','赣锋锂业'],['002466','天齐锂业'],['601318','中国平安'],['600036','招商银行'],['601398','工商银行'],
+  ['601939','建设银行'],['601288','农业银行'],['601988','中国银行'],['600030','中信证券'],['300059','东方财富'],
+  ['688981','中芯国际'],['603501','韦尔股份'],['002371','北方华创'],['603986','兆易创新'],['300782','卓胜微'],
+  ['300661','圣邦股份'],['600584','长电科技'],['002409','雅克科技'],['300346','南大光电'],['688126','沪硅产业'],
+  ['600276','恒瑞医药'],['603259','药明康德'],['300760','迈瑞医疗'],['600436','片仔癀'],['300015','爱尔眼科'],
+  ['300122','智飞生物'],['000661','长春高新'],['002415','海康威视'],['002475','立讯精密'],['000725','京东方A'],
+  ['000063','中兴通讯'],['002230','科大讯飞'],['002049','紫光国微'],['000333','美的集团'],['000651','格力电器'],
+  ['600690','海尔智家'],['600887','伊利股份'],['603288','海天味业'],['300999','金龙鱼'],['000895','双汇发展'],
+  ['601888','中国中免'],['601633','长城汽车'],['600104','上汽集团'],['601238','广汽集团'],['601127','赛力斯'],
+  ['601857','中国石油'],['600028','中国石化'],['600019','宝钢股份'],['601899','紫金矿业'],['601088','中国神华'],
+  ['600309','万华化学'],['000002','万科A'],['600048','保利发展'],['001979','招商蛇口'],['002352','顺丰控股'],
+  ['601668','中国建筑'],['601766','中国中车'],['601919','中远海控'],['600031','三一重工'],['002271','东方雨虹'],
+  ['000100','TCL科技'],['600438','通威股份'],['002714','牧原股份'],['300498','温氏股份'],['600900','长江电力'],
+  ['600585','海螺水泥'],['601601','中国太保'],['000001','平安银行'],['002142','宁波银行'],['601166','兴业银行'],
+  ['600000','浦发银行'],['601088','中国神华'],['600050','中国联通'],['601728','中国电信'],['600941','中国移动'],
+  ['601138','工业富联'],['688111','金山办公'],['002241','歌尔股份'],['603160','汇顶科技'],['300433','蓝思科技'],
+  ['002812','恩捷股份'],['300124','汇川技术'],['002129','TCL中环'],['601615','明阳智能'],['002074','国轩高科']
+].map(p => ({ code: p[0], name: p[1], market: /^(6|9|5)/.test(p[0]) ? 1 : 0 }));
+
+async function fetchAllStocks() {
+  if (allStocksCache && allStocksCache.length) return allStocksCache;
+  // 1. localStorage 缓存（上次拉取成功的结果，持久化）
+  try {
+    const cached = JSON.parse(localStorage.getItem('allStocksCache') || '[]');
+    if (cached.length > 1000) { allStocksCache = cached; return allStocksCache; }
+  } catch (e) {}
+  // 2. 腾讯全市场列表（一次拉取，GBK 编码，list_data 格式）
+  const txUrl = 'https://stock.gtimg.cn/data/index.php?appn=rank&t=rankhs/all&p=1&o=0&l=6000&v=list_data';
+  try {
+    const text = await fetchGBK(txUrl, 15000);
+    const m = text.match(/list_data="([^"]*)"/);
+    if (m) {
+      const list = [];
+      const rows = m[1].split('|');
+      for (const row of rows) {
+        const f = row.split('~');
+        if (f.length < 4) continue;
+        const fullCode = f[1].toLowerCase();
+        const name = f[2];
+        const code = f[3];
+        if (!/^(sh|sz)\d{6}$/.test(fullCode)) continue;
+        if (!/^\d{6}$/.test(code)) continue;
+        list.push({ code: code, name: name, market: fullCode.startsWith('sh') ? 1 : 0 });
+      }
+      if (list.length > 1000) {
+        allStocksCache = list;
+        try { localStorage.setItem('allStocksCache', JSON.stringify(list)); } catch (e) {}
+        return allStocksCache;
+      }
+    }
+  } catch (e) { /* fallthrough */ }
+  // 3. 东财 clist 分页兜底
+  const emList = [];
+  for (let pn = 1; pn <= 12; pn++) {
+    const url = 'https://push2.eastmoney.com/api/qt/clist/get?pn=' + pn + '&pz=500&po=1&np=1&fltt=2&invt=2&fid=f12&fs=m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23&fields=f12,f14';
+    let json = null;
+    try { json = await fetchJSON(url, 'https://quote.eastmoney.com/'); }
+    catch (e) { try { json = await jsonp(url, 12000); } catch (e2) {} }
+    if (!json || !json.data || !json.data.diff) break;
+    let diff = json.data.diff;
+    if (!Array.isArray(diff)) diff = Object.values(diff);
+    for (const d of diff) {
+      const code = String(d.f12 || '');
+      emList.push({ code: code, name: String(d.f14 || ''), market: /^(6|9|5)/.test(code) ? 1 : 0 });
+    }
+    if (diff.length < 500) break;
+  }
+  if (emList.length > 1000) {
+    allStocksCache = emList;
+    try { localStorage.setItem('allStocksCache', JSON.stringify(emList)); } catch (e) {}
+    return allStocksCache;
+  }
+  allStocksCache = [];
+  return allStocksCache;
+}
+
+// 本地股票搜索：中文名包含 / 代码 / 拼音首字母
+function localSearchStocks(keyword, stocks) {
+  const kw = String(keyword).trim();
+  const lower = kw.toLowerCase();
+  const results = [];
+  for (const s of stocks) {
+    const py = getPinyinInitials(s.name);
+    if (s.name.indexOf(kw) >= 0 || s.code.indexOf(kw) >= 0 || py.indexOf(lower) >= 0) {
+      results.push({
+        code: s.code,
+        market: s.market,
+        name: s.name,
+        fullCode: (s.market === 1 ? 'sh' : 'sz') + s.code,
+        secid: (s.market === 1 ? '1.' : '0.') + s.code
+      });
+      if (results.length >= 10) break;
+    }
+  }
+  return results;
+}
+
 async function searchStock(keyword) {
+  // 1. 本地缓存代码表（已加载时最快）
+  if (allStocksCache && allStocksCache.length) {
+    const local = localSearchStocks(keyword, allStocksCache);
+    if (local.length) return local;
+  }
+  // 2. 腾讯 smartbox 搜索（稳定，支持中文/代码/拼音）
+  const t = await searchTencent(keyword);
+  if (t.length) return t;
+  // 3. 内置常用股票兜底（不依赖网络搜索接口，确保中文名一定能出结果）
+  const builtin = localSearchStocks(keyword, BUILTIN_STOCKS);
+  if (builtin.length) return builtin;
+  // 4. 东财全市场列表（首次拉取，慢，成功后本地缓存）
+  const all = await fetchAllStocks();
+  if (all.length) {
+    const local = localSearchStocks(keyword, all);
+    if (local.length) return local;
+  }
   const baseUrl = 'https://searchapi.eastmoney.com/api/suggest/get?input=' + encodeURIComponent(keyword) +
     '&type=14&token=D43BF722C8E33BDC906FB84D85E326E8&count=8';
   const parse = (json) => {
@@ -580,6 +733,46 @@ async function searchStock(keyword) {
     try { const json = await jsonp(baseUrl, 8000); const r = parse(json); if (r.length) return r; } catch (e) {}
     try { const json = await fetchJSON(baseUrl); const r = parse(json); if (r.length) return r; } catch (e2) {}
     if (i < 1) await sleep(600);
+  }
+  return [];
+}
+
+// 腾讯股票搜索（smartbox，返回 v_hint="sh600519~贵州茅台~600519~...^..."，GBK 编码）
+async function searchTencent(keyword) {
+  const url = 'https://smartbox.gtimg.cn/s3/?v=2&q=' + encodeURIComponent(keyword) + '&t=all';
+  for (let i = 0; i < 2; i++) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8000);
+      const resp = await fetch(url, { signal: controller.signal, cache: 'no-cache' });
+      clearTimeout(timer);
+      if (!resp.ok) continue;
+      const buf = await resp.arrayBuffer();
+      const text = new TextDecoder('gbk').decode(buf);
+      const m = text.match(/v_hint="([^"]*)"/);
+      if (!m) continue;
+      const results = [];
+      const items = m[1].split('^');
+      for (const item of items) {
+        const f = item.split('~');
+        if (f.length < 3) continue;
+        const fullCode = f[0].toLowerCase();
+        const name = f[1];
+        const code = f[2];
+        if (!/^(sh|sz)\d{6}$/.test(fullCode)) continue;
+        if (!/^\d{6}$/.test(code)) continue;
+        results.push({
+          code: code,
+          market: fullCode.startsWith('sh') ? 1 : 0,
+          name: name,
+          fullCode: fullCode,
+          secid: (fullCode.startsWith('sh') ? '1.' : '0.') + code
+        });
+        if (results.length >= 10) break;
+      }
+      if (results.length) return results;
+    } catch (e) { /* try next */ }
+    if (i < 1) await sleep(400);
   }
   return [];
 }
@@ -687,17 +880,92 @@ function calcOBV(data) {
   }
   return obv;
 }
+
+// ATR 真实波幅（Wilder 平滑，衡量波动率）
+function calcATR(data, period) {
+  period = period || 14;
+  const atr = new Array(data.length).fill(null);
+  if (data.length < 1) return atr;
+  let prevAtr = data[0].high - data[0].low;
+  atr[0] = prevAtr;
+  for (let i = 1; i < data.length; i++) {
+    const tr = Math.max(
+      data[i].high - data[i].low,
+      Math.abs(data[i].high - data[i - 1].close),
+      Math.abs(data[i].low - data[i - 1].close)
+    );
+    prevAtr = (prevAtr * (period - 1) + tr) / period;
+    atr[i] = prevAtr;
+  }
+  return atr;
+}
+
+// ADX 趋势强度（>25 有明确趋势，<20 震荡）
+function calcADX(data, period) {
+  period = period || 14;
+  const n = data.length;
+  const plusDM = new Array(n).fill(0);
+  const minusDM = new Array(n).fill(0);
+  const trArr = new Array(n).fill(0);
+  for (let i = 1; i < n; i++) {
+    const up = data[i].high - data[i - 1].high;
+    const down = data[i - 1].low - data[i].low;
+    plusDM[i] = (up > down && up > 0) ? up : 0;
+    minusDM[i] = (down > up && down > 0) ? down : 0;
+    trArr[i] = Math.max(
+      data[i].high - data[i].low,
+      Math.abs(data[i].high - data[i - 1].close),
+      Math.abs(data[i].low - data[i - 1].close)
+    );
+  }
+  const smooth = (arr) => {
+    const res = new Array(n).fill(0);
+    let sum = 0;
+    for (let i = 1; i <= period && i < n; i++) sum += arr[i];
+    if (period < n) res[period] = sum;
+    for (let i = period + 1; i < n; i++) res[i] = res[i - 1] - res[i - 1] / period + arr[i];
+    return res;
+  };
+  const atr = smooth(trArr);
+  const sPlus = smooth(plusDM);
+  const sMinus = smooth(minusDM);
+  const plusDI = new Array(n).fill(null);
+  const minusDI = new Array(n).fill(null);
+  const dx = new Array(n).fill(null);
+  for (let i = period; i < n; i++) {
+    if (atr[i] > 0) {
+      plusDI[i] = sPlus[i] / atr[i] * 100;
+      minusDI[i] = sMinus[i] / atr[i] * 100;
+      const sumDI = plusDI[i] + minusDI[i];
+      if (sumDI > 0) dx[i] = Math.abs(plusDI[i] - minusDI[i]) / sumDI * 100;
+    }
+  }
+  const adx = new Array(n).fill(null);
+  let sum = 0, cnt = 0;
+  for (let i = period; i < period * 2 && i < n; i++) {
+    if (dx[i] != null) { sum += dx[i]; cnt++; }
+  }
+  if (cnt > 0) adx[period * 2 - 1] = sum / cnt;
+  for (let i = period * 2; i < n; i++) {
+    if (adx[i - 1] != null && dx[i] != null) adx[i] = (adx[i - 1] * (period - 1) + dx[i]) / period;
+  }
+  return { adx, plusDI, minusDI };
+}
+
 function computeIndicators(data) {
   const macd = calcMACD(data);
   const kdj = calcKDJ(data);
   const boll = calcBollinger(data);
+  const adxR = calcADX(data, 14);
   return {
     ma5: calcMA(data, 5), ma10: calcMA(data, 10), ma20: calcMA(data, 20), ma60: calcMA(data, 60),
     dif: macd.dif, dea: macd.dea, macd: macd.macd,
     rsi6: calcRSI(data, 6), rsi12: calcRSI(data, 12), rsi14: calcRSI(data, 14), rsi24: calcRSI(data, 24),
     kdjK: kdj.k, kdjD: kdj.d, kdjJ: kdj.j,
     bollMid: boll.mid, bollUpper: boll.upper, bollLower: boll.lower,
-    obv: calcOBV(data)
+    obv: calcOBV(data),
+    atr: calcATR(data, 14),
+    adx: adxR.adx, plusDI: adxR.plusDI, minusDI: adxR.minusDI
   };
 }
 
@@ -1352,6 +1620,25 @@ function renderIndicators(data, ind, quote) {
   html += item('内盘', q.f8 != null ? fmtHands(q.f8 * 100) : '--');
   html += item('主动买卖比', activeRatio != null ? fmt(activeRatio, 2) : '--');
   html += item('总/流通市值', fmtMoney(q.f116) + ' / ' + fmtMoney(q.f117));
+  html += '</div>';
+
+  html += sec('交易参考');
+  html += '<div class="indicator-grid">';
+  html += item('涨停价', q.ztPrice > 0 ? fmt(q.ztPrice) : '--');
+  html += item('跌停价', q.dtPrice > 0 ? fmt(q.dtPrice) : '--');
+  const ztSpace = (q.ztPrice > 0 && q.f43 > 0) ? ((q.ztPrice - q.f43) / q.f43 * 100) : null;
+  html += item('距涨停', ztSpace != null ? fmt(ztSpace) + '%' : '--');
+  html += item('市净率PB', q.pb > 0 ? fmt(q.pb, 2) : '--');
+  html += item('ATR(14)', val(ind.atr, last, 2));
+  const w60 = data.slice(-60);
+  const mn60 = Math.min.apply(null, w60.map(x => x.low));
+  const mx60 = Math.max.apply(null, w60.map(x => x.high));
+  const pct60 = (mx60 > mn60) ? (price - mn60) / (mx60 - mn60) * 100 : null;
+  html += item('60日分位', pct60 != null ? fmt(pct60, 0) + '%' : '--');
+  const adxVal = ind.adx[last];
+  const adxTag = adxVal != null ? (adxVal >= 25 ? '<span class="tag tag-buy">趋势明确</span>' : adxVal >= 20 ? '<span class="tag tag-hold">偏强</span>' : '<span class="tag tag-sell">震荡</span>') : '';
+  html += item('ADX趋势', val(ind.adx, last, 1), adxTag);
+  html += item('DMI(+/−)', val(ind.plusDI, last, 1) + ' / ' + val(ind.minusDI, last, 1));
   html += '</div>';
   document.getElementById('indicatorContent').innerHTML = html;
 }
@@ -2604,6 +2891,32 @@ async function searchSuggest(keyword) {
     list.style.display = 'block';
     return;
   }
+  // 拼音/拼音首字母搜索：本地匹配自选股 + 历史记录
+  if (/^[a-zA-Z]+$/.test(keyword)) {
+    const kw = keyword.toLowerCase();
+    const cand = [];
+    const seen = new Set();
+    const addCand = (stocks) => {
+      for (const s of (stocks || [])) {
+        if (!s || !s.code || seen.has(s.code)) continue;
+        const py = getPinyinInitials(s.name);
+        if (py.includes(kw) || (s.name && s.name.toLowerCase().includes(kw)) || s.code.includes(kw)) {
+          seen.add(s.code);
+          cand.push(s);
+        }
+      }
+    };
+    addCand(getWatchlist());
+    try { addCand(JSON.parse(localStorage.getItem('stockHistory') || '[]')); } catch (e) {}
+    if (cand.length) {
+      list.innerHTML = cand.slice(0, 8).map(s => `
+        <div class="suggest-item" onclick="analyzeStock('${jsStr(s.secid)}','${jsStr(s.name)}','${jsStr(s.fullCode)}')">
+          <span>${esc(s.name)}</span><span class="suggest-code">${esc(s.fullCode.toUpperCase())}</span>
+        </div>`).join('');
+      list.style.display = 'block';
+      return;
+    }
+  }
   const results = await searchStock(keyword);
   if (!results.length) {
     list.innerHTML = '<div class="suggest-item" style="color:var(--dim)">未找到匹配股票</div>';
@@ -2676,6 +2989,9 @@ function initApp() {
   renderAlertHistory();
   renderWelcome();
   updateClock();
+
+  // 后台预加载全市场股票代码表（不阻塞，成功后本地缓存，供中文/拼音搜索）
+  fetchAllStocks().catch(function () {});
 
   // 恢复监控频率设置
   try { const saved = parseInt(localStorage.getItem('monitorIntervalMs'), 10); if (saved > 0) monitorIntervalMs = saved; } catch (e) {}
