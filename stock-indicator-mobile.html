@@ -435,10 +435,10 @@ body { font-size: 14px; -webkit-tap-highlight-color: transparent; }
 .qs-name { font-size: 14px; }
 .qs-price { font-size: 20px; }
 .qs-change { font-size: 12px; }
-.qs-grid { display:grid; grid-template-columns: repeat(3, 1fr); gap: 6px 8px; width: 100%; }
-.qs-item { min-width: 0; flex-direction: row; align-items: baseline; gap: 3px; justify-content: flex-start; }
-.qs-label { font-size: 10px; }
-.qs-val { font-size: 11px; }
+.qs-grid { display:flex; flex-wrap:wrap; gap: 5px 14px; width: 100%; }
+.qs-item { min-width: 0; flex-direction: row; align-items: baseline; gap: 4px; justify-content: flex-start; flex: 0 0 auto; }
+.qs-label { font-size: 10px; flex-shrink: 0; white-space: nowrap; }
+.qs-val { font-size: 12px; white-space: nowrap; }
 .chart-fill { min-height: 340px; }
 
 /* 中间卡片：单列 */
