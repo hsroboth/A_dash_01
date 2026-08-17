@@ -229,11 +229,10 @@ body {
 .watchlist-price { font-size:13px; font-weight:700; font-variant-numeric:tabular-nums; }
 .watchlist-pct { font-size:10px; font-weight:600; }
 .watchlist-del {
-  position:absolute; top:4px; right:4px; width:22px; height:22px;
-  border:none; background:transparent; color:var(--dim); font-size:16px;
-  cursor:pointer; border-radius:5px; display:none; line-height:1;
+  border:none; background:rgba(139,154,176,.16); color:var(--sub); font-size:16px;
+  cursor:pointer; border-radius:6px; display:flex; align-items:center; justify-content:center;
+  width:24px; height:24px; line-height:1; flex-shrink:0;
 }
-.watchlist-item:hover .watchlist-del { display:block; }
 .watchlist-del:hover { color:var(--red); background:var(--red-bg); }
 
 /* Chart card */

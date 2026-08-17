@@ -2500,6 +2500,8 @@ function renderAlertHistory() {
 }
 
 function notify(text, stock, type) {
+  // 15:00 收盘后（及午休/盘前/周末等非交易时段）不弹窗提醒
+  if (!isTradingNow()) return;
   const box = document.getElementById('toastBox');
   if (!box) return;
   const id = 'toast_' + (++notifySeq) + '_' + Date.now();
