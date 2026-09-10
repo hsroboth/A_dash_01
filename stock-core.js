@@ -804,12 +804,16 @@ function calcMACD(data, fast, slow, signal) {
   const emaSlow = calcEMA(data, slow);
   const dif = data.map((_, i) => (emaFast[i] != null && emaSlow[i] != null) ? emaFast[i] - emaSlow[i] : null);
   const dea = new Array(data.length).fill(null);
-  let deaVal = 0, firstIdx = -1;
+  // DEA = DIF 的 EMA(signal)，初值采用前 signal 个 DIF 的 SMA（与同花顺/东财标准 MACD 一致，
+  // 避免不同软件因初值算法不同导致的数值/金叉死叉观感差异）
+  let deaVal = 0, firstIdx = -1, sum = 0, count = 0;
   for (let i = 0; i < dif.length; i++) {
     if (dif[i] != null) {
-      if (firstIdx === -1) { firstIdx = i; deaVal = dif[i]; }
-      else deaVal = dif[i] * (2 / (signal + 1)) + deaVal * (1 - 2 / (signal + 1));
-      dea[i] = deaVal;
+      if (firstIdx === -1) { firstIdx = i; sum = 0; count = 0; }
+      sum += dif[i]; count++;
+      if (count < signal) { dea[i] = null; }            // 前 signal 根仅用于平滑初值
+      else if (count === signal) { deaVal = sum / signal; dea[i] = deaVal; }
+      else { deaVal = dif[i] * (2 / (signal + 1)) + deaVal * (1 - 2 / (signal + 1)); dea[i] = deaVal; }
     }
   }
   const macd = dif.map((d, i) => (d != null && dea[i] != null) ? (d - dea[i]) * 2 : null);
@@ -1010,8 +1014,9 @@ function calcStrengthScore(data, indicators) {
   scores.rsi = rsiScore;
   // 4. 成交量配合 (15)
   const recentVol = data.slice(-5);
-  const avgVol = recentVol.reduce((s, d) => s + d.volume, 0) / 5;
-  const prevAvgVol = data.slice(-10, -5).reduce((s, d) => s + d.volume, 0) / 5;
+  const avgVol = recentVol.length ? recentVol.reduce((s, d) => s + (d.volume || 0), 0) / recentVol.length : 0;
+  const prevVol = data.slice(-10, -5);
+  const prevAvgVol = prevVol.length ? prevVol.reduce((s, d) => s + (d.volume || 0), 0) / prevVol.length : avgVol;
   const priceUp = data[last].close > data[last - 5].close;
   const volUp = avgVol > prevAvgVol * 1.1;
   let volScore = 10;
@@ -1046,13 +1051,31 @@ function calcStrengthScore(data, indicators) {
   }
   scores.pct = pctScore;
 
-  const total = scores.trend + scores.macd + scores.rsi + scores.volume + scores.boll + scores.pct;
+  // 7. 当日涨跌约束：综合评分反映"中期趋势强度"，但当日大幅波动需单独计入，
+  //    避免"当日大跌却评强势"的观感矛盾（评分≠当日买卖建议）
+  const todayPct = (data[last] && data[last].changePct != null) ? data[last].changePct : 0;
+  let todayAdj = 0;
+  if (todayPct <= -5) todayAdj = -12;
+  else if (todayPct <= -3) todayAdj = -8;
+  else if (todayPct <= -1.5) todayAdj = -4;
+  else if (todayPct >= 5) todayAdj = 3;
+  else if (todayPct >= 3) todayAdj = 2;
+  scores.today = todayAdj;
+
+  let total = scores.trend + scores.macd + scores.rsi + scores.volume + scores.boll + scores.pct + todayAdj;
+  total = Math.max(0, Math.min(100, Math.round(total)));
   let grade, gradeColor, star;
   if (total >= 80) { grade = '强势'; gradeColor = 'var(--red)'; star = '⭐⭐⭐⭐⭐'; }
   else if (total >= 60) { grade = '偏强'; gradeColor = 'var(--orange)'; star = '⭐⭐⭐⭐'; }
   else if (total >= 40) { grade = '中性'; gradeColor = 'var(--sub)'; star = '⭐⭐⭐'; }
   else if (total >= 20) { grade = '偏弱'; gradeColor = 'var(--green)'; star = '⭐⭐'; }
   else { grade = '弱势'; gradeColor = 'var(--green)'; star = '⭐'; }
+
+  // 评级与当日走势的语义提示，消解"强弱评分 vs 当日涨跌"的观感冲突
+  let note = '';
+  if (total >= 80 && todayPct < -1) note = '中期趋势强，但当日回调 ' + todayPct.toFixed(2) + '%';
+  else if (total >= 60 && todayPct <= -3) note = '中期偏强，当日明显走弱';
+  else if (todayPct > 3 && total < 50) note = '当日强势，但中期趋势偏弱';
 
   const signals = [];
   [['短', 5], ['中', 10], ['长', 20]].forEach(([period, lookback]) => {
@@ -1065,7 +1088,7 @@ function calcStrengthScore(data, indicators) {
       else signals.push({ period, action: '持有', cls: 'tag-hold' });
     }
   });
-  return { total, scores, grade, gradeColor, star, signals };
+  return { total, scores, grade, gradeColor, star, signals, note };
 }
 
 /* ---------------------- 砸盘出货风险（5维度） ---------------------- */
@@ -1389,6 +1412,14 @@ function calcTradingSignal(data, indicators, scoreResult, dumpRisk, chaseRisk, m
   else if (dumpRisk && dumpRisk.total >= 45) { maxRank = Math.min(maxRank, 2); reasons.push({ tag: 'bear', text: '⚠ 砸盘风险偏高，建议降级为观望' }); }
   if (chaseRisk && chaseRisk.total >= 70) { maxRank = Math.min(maxRank, 2); reasons.push({ tag: 'bear', text: '⚠ 严重追高，强制降级为观望（勿追高）' }); }
   else if (chaseRisk && chaseRisk.total >= 50) { maxRank = Math.min(maxRank, 3); reasons.push({ tag: 'bear', text: '⚠ 追高过热，不建议强烈买入' }); }
+
+  // 资金/当日一致性硬约束：避免"主力净流出且当日下跌却买入"的硬矛盾
+  const sigTodayPct = (data[last] && data[last].changePct != null) ? data[last].changePct : 0;
+  if (moneyFlow && moneyFlow.mainInflow != null && moneyFlow.mainInflow < -1 && sigTodayPct < 0) {
+    maxRank = Math.min(maxRank, 2);
+    reasons.push({ tag: 'bear', text: '⚠ 主力净流出 ' + moneyFlow.mainInflow.toFixed(2) + '亿 且当日下跌，信号与资金面背离，降级为观望' });
+  }
+
   if (actionRank[action] > maxRank) {
     action = ['强烈卖出', '卖出', '观望', '买入', '强烈买入'][maxRank];
     actionClass = actionMeta[action][0];
@@ -1521,8 +1552,9 @@ function renderScore(scoreResult) {
   const labelEl = document.getElementById('scoreLabel');
   labelEl.textContent = total + ' 分';
   labelEl.style.color = gradeColor;
-  document.getElementById('scoreDesc').innerHTML =
-    '<span style="color:' + gradeColor + ';font-size:17px;font-weight:800;">' + esc(grade) + '</span> ' + star;
+  let descHtml = '<span style="color:' + gradeColor + ';font-size:17px;font-weight:800;">' + esc(grade) + '</span> ' + star;
+  if (scoreResult.note) descHtml += ' <span style="color:#f0b90b;font-size:11px;">⚠ ' + esc(scoreResult.note) + '</span>';
+  document.getElementById('scoreDesc').innerHTML = descHtml;
 
   if (window.echarts && !scoreRingInst) scoreRingInst = echarts.init(document.getElementById('scoreRing'));
   if (scoreRingInst) {
@@ -1545,7 +1577,8 @@ function renderScore(scoreResult) {
     { label: 'RSI强度', score: scores.rsi, max: 15, color: 'var(--orange)' },
     { label: '量价配合', score: scores.volume, max: 15, color: 'var(--gold)' },
     { label: '布林位置', score: scores.boll, max: 10, color: 'var(--blue)' },
-    { label: '近期涨幅', score: scores.pct, max: 15, color: 'var(--red)' }
+    { label: '近期涨幅', score: scores.pct, max: 15, color: 'var(--red)' },
+    { label: '当日涨跌', score: (scores.today != null ? Math.max(0, Math.min(12, scores.today + 6)) : 6), max: 12, color: 'var(--red)' }
   ];
   document.getElementById('scoreBreakdown').innerHTML = breakdown.map(b => `
     <div class="score-bar-item">
@@ -1708,6 +1741,179 @@ function renderTradeCard(signal, risk, chaseRisk) {
   document.getElementById('tradeContent').innerHTML = html;
 }
 
+/* ---------------------- 突破形态检测 ---------------------- */
+// 检测「周线放量上涨 → 日线缩量回调 → 今日放量突破」形态（利用多周期K线，无需聚合）
+function calcBreakoutPattern(dayStore, weekStore) {
+  const dayData = dayStore.data, weekData = weekStore.data;
+  const dayInd = dayStore.indicators;
+  const last = dayData.length - 1;
+  const d = dayData[last];
+  const prev = dayData[last - 1] || d;
+  const ma60 = dayInd.ma60[last];
+
+  const r = {
+    weeklyUp: false, weeklyVolUp: false,
+    dailyVolShrink: false, dailyPullback: false,
+    todayUp: false, todayVolUp: false,
+    aboveMa60: false, crossMa60: false, breakPlatform: false,
+    score: 0, level: '', color: '', items: []
+  };
+
+  // 1. 周K放量上涨（最近1根完成周K，不含本周）
+  const wlen = weekData.length;
+  if (wlen >= 3) {
+    const wk1 = weekData[wlen - 2], wk2 = weekData[wlen - 3];
+    const base = weekData.slice(Math.max(0, wlen - 6), wlen - 2);
+    const avgVol = base.reduce((s, w) => s + (w.volume || 0), 0) / Math.max(1, base.length);
+    r.weeklyUp = wk1.close > wk2.close;
+    r.weeklyVolUp = wk1.volume > avgVol * 1.2;
+    r.weekDetail = { close: wk1.close, prevClose: wk2.close, volume: wk1.volume, avgVol };
+  }
+
+  // 2. 日K缩量回调（近3天，不含今日）
+  if (dayData.length >= 10) {
+    const recent = dayData.slice(-4, -1);
+    const recentVol = recent.reduce((s, x) => s + (x.volume || 0), 0) / 3;
+    const prevVol = dayData.slice(-10, -4).reduce((s, x) => s + (x.volume || 0), 0) / 6;
+    const recentHigh = Math.max(...recent.map(x => x.high));
+    r.dailyVolShrink = recentVol > 0 && recentVol < prevVol * 0.9;
+    r.dailyPullback = prev.close < recentHigh;
+    r.pullbackDetail = { recentVol, prevVol, recentHigh, lastClose: prev.close };
+  }
+
+  // 3. 今日放量上涨 + 站上60日线/突破小平台
+  const recent3Vol = dayData.slice(-4, -1).reduce((s, x) => s + (x.volume || 0), 0) / Math.max(1, Math.min(3, dayData.length - 1));
+  r.todayUp = d.close > prev.close;
+  r.todayVolUp = d.volume > recent3Vol * 1.5;
+  r.aboveMa60 = ma60 != null && d.close > ma60;
+  r.crossMa60 = ma60 != null && d.close > ma60 && prev.close <= ma60;
+  const lookback = Math.min(20, dayData.length - 1);
+  const platformHigh = Math.max(...dayData.slice(-lookback - 1, -1).map(x => x.high));
+  r.breakPlatform = d.close > platformHigh;
+  r.todayDetail = { close: d.close, prevClose: prev.close, volume: d.volume, recent3Vol, ma60, platformHigh, platformDays: lookback };
+
+  // 评分（4条件各25分）
+  if (r.weeklyUp && r.weeklyVolUp) r.score += 25; else if (r.weeklyUp || r.weeklyVolUp) r.score += 12;
+  if (r.dailyVolShrink && r.dailyPullback) r.score += 25; else if (r.dailyVolShrink || r.dailyPullback) r.score += 12;
+  if (r.todayUp && r.todayVolUp) r.score += 25; else if (r.todayUp) r.score += 12;
+  if (r.breakPlatform || r.crossMa60) r.score += 25; else if (r.aboveMa60) r.score += 12;
+
+  // 等级
+  if (r.score >= 75) { r.level = '形态成立 · 强势突破'; r.color = 'var(--red)'; }
+  else if (r.score >= 50) { r.level = '形态基本成立（缺部分条件）'; r.color = 'var(--orange)'; }
+  else { r.level = '形态未成立'; r.color = 'var(--sub)'; }
+
+  // 组装明细项（图标 + 文案）
+  const fv = (v) => v == null ? '--' : (v / 1e8).toFixed(2) + '亿';
+  const fp = (a, b) => (b == null || b === 0) ? '--' : ((a - b) / b * 100 >= 0 ? '+' : '') + ((a - b) / b * 100).toFixed(2) + '%';
+  const mk = (ok, half, txt) => ({ dot: ok ? 'ok' : (half ? 'warn' : 'bad'), text: txt });
+
+  r.items = [];
+  if (r.weekDetail) r.items.push(mk(r.weeklyUp && r.weeklyVolUp, r.weeklyUp || r.weeklyVolUp,
+    `周K放量上涨：近周K ${fp(r.weekDetail.close, r.weekDetail.prevClose)}，量 ${fv(r.weekDetail.volume)} vs 均 ${fv(r.weekDetail.avgVol)}`));
+  if (r.pullbackDetail) r.items.push(mk(r.dailyVolShrink && r.dailyPullback, r.dailyVolShrink || r.dailyPullback,
+    `日K缩量回调：近3日均量 ${fv(r.pullbackDetail.recentVol)} vs 前段 ${fv(r.pullbackDetail.prevVol)}，高点 ${r.pullbackDetail.recentHigh.toFixed(2)}→昨收 ${r.pullbackDetail.lastClose.toFixed(2)}`));
+  if (r.todayDetail) r.items.push(mk(r.todayUp && r.todayVolUp, r.todayUp,
+    `今日放量上涨：今收 ${r.todayDetail.close.toFixed(2)} vs 昨收 ${r.todayDetail.prevClose.toFixed(2)}，量 ${fv(r.todayDetail.volume)} vs 近3日均 ${fv(r.todayDetail.recent3Vol)}`));
+  if (r.todayDetail) {
+    const ma60v = r.todayDetail.ma60, ph = r.todayDetail.platformHigh;
+    r.items.push(mk(r.breakPlatform || r.crossMa60, r.aboveMa60,
+      `站上60日线/突破平台：60日线 ${ma60v != null ? ma60v.toFixed(2) : '--'}（${r.crossMa60 ? '今日站上' : r.aboveMa60 ? '已在线上' : '未站上'}）；近${r.todayDetail.platformDays}日平台高点 ${ph.toFixed(2)}（${r.breakPlatform ? '今日突破' : '未突破'}）`));
+  }
+
+  return r;
+}
+
+function renderBreakoutCard(result) {
+  const el = document.getElementById('breakoutContent');
+  if (!el || !result) return;
+  let html = `<div class="mp-badge" style="background:${result.color}18;border:1px solid ${result.color}55;color:${result.color}">形态评分 ${result.score}/100 · ${result.level}</div>`;
+  if (result.items && result.items.length) {
+    html += '<div class="mp-signals">' + result.items.map(it =>
+      `<div class="mp-signal"><span class="dot ${it.dot}"></span><span>${esc(it.text)}</span></div>`).join('') + '</div>';
+  }
+  html += '<div style="font-size:10px;color:var(--dim);margin-top:6px;">形态逻辑：周线放量启动 → 日线缩量洗盘 → 今日放量突破关键位（60日线或平台），4条件共振胜率更高。</div>';
+  el.innerHTML = html;
+}
+
+// 加载指定周期数据到 klineStore（不触发主图表重绘）
+// 带股票标识校验：切换股票后旧数据不会误用
+async function loadPeriodData(period) {
+  if (!pendingStock) return;
+  const cached = klineStore[period];
+  // 缓存命中且是同一只股票且60秒内，直接复用
+  if (cached && cached.fullCode === pendingStock.fullCode && Date.now() - cached.ts < 60000) return;
+  const count = period === 'day' ? 250 : 160;
+  const k = await fetchKline(pendingStock.secid, pendingStock.fullCode, period, count);
+  if (!k || k.length < 40) return;
+  const indicators = computeIndicators(k);
+  klineStore[period] = {
+    fullCode: pendingStock.fullCode,
+    data: k, indicators,
+    scoreResult: calcStrengthScore(k, indicators),
+    dumpRisk: calcDumpRisk(k, indicators),
+    ts: Date.now()
+  };
+}
+
+// 刷新突破形态检测（确保日K + 周K数据就绪，且均为当前股票）
+async function refreshBreakoutPattern() {
+  const el = document.getElementById('breakoutContent');
+  if (!el || !pendingStock) return;
+  await loadPeriodData('day');
+  await loadPeriodData('week');
+  const day = klineStore['day'], week = klineStore['week'];
+  const ok = day && week &&
+    day.fullCode === pendingStock.fullCode && week.fullCode === pendingStock.fullCode &&
+    day.data.length >= 20 && week.data.length >= 3;
+  if (!ok) {
+    el.innerHTML = '<span style="color:var(--dim);font-size:12px;">周K/日K数据加载中…</span>';
+    return;
+  }
+  renderBreakoutCard(calcBreakoutPattern(day, week));
+}
+
+/* ---------------------- 指标一致性自检 ---------------------- */
+// 自动检测页面多组指标之间是否存在矛盾/背离，返回警告列表
+function calcConsistencyCheck(data, ind, scoreResult, moneyFlow, signalResult) {
+  const last = data.length - 1;
+  const todayPct = (data[last] && data[last].changePct != null) ? data[last].changePct : 0;
+  const warnings = [];
+  // 1. 强势评级但当日下跌
+  if (scoreResult.total >= 80 && todayPct < -1) {
+    warnings.push({ level: 'warn', text: '综合评级「强势」但当日下跌 ' + todayPct.toFixed(2) + '%，评分偏重中期趋势，注意当日回调风险' });
+  }
+  // 2. 买入建议但主力净流出
+  if (signalResult && (signalResult.action === '买入' || signalResult.action === '强烈买入') &&
+      moneyFlow && moneyFlow.mainInflow != null && moneyFlow.mainInflow < -0.5) {
+    warnings.push({ level: 'bad', text: '交易建议「' + signalResult.action + '」但主力资金净流出 ' + moneyFlow.mainInflow.toFixed(2) + '亿，量价与资金面背离' });
+  }
+  // 3. 摆动指标分歧：KDJ 超买但 RSI 中性
+  const k = ind.kdjK[last], d = ind.kdjD[last], j = ind.kdjJ[last], rsi = ind.rsi14[last];
+  if (j != null && j > 90 && rsi != null && rsi < 55) {
+    warnings.push({ level: 'warn', text: 'KDJ 已进入超买区（J=' + j.toFixed(1) + '）但 RSI(' + rsi.toFixed(1) + ') 仍中性，摆动指标分歧，警惕假突破' });
+  }
+  // 4. 缩量下跌但评级偏强
+  if (moneyFlow && moneyFlow.pvPattern && moneyFlow.pvPattern.label === '缩量下跌' && scoreResult.total >= 60) {
+    warnings.push({ level: 'warn', text: '量价形态为「缩量下跌」但综合评分偏强，动能不足，反弹需放量确认' });
+  }
+  return warnings;
+}
+
+function renderConsistency(warnings) {
+  const box = document.getElementById('consistencyBox');
+  if (!box) return;
+  if (!warnings || !warnings.length) {
+    box.innerHTML = '<div class="consistency-ok">✓ 各项指标无明显矛盾</div>';
+    return;
+  }
+  box.innerHTML = warnings.map(w => {
+    const cls = w.level === 'bad' ? 'consistency-bad' : 'consistency-warn';
+    const icon = w.level === 'bad' ? '⛔' : '⚠';
+    return '<div class="' + cls + '">' + icon + ' ' + esc(w.text) + '</div>';
+  }).join('');
+}
+
 function renderRightPanels(liveOverride) {
   const period = effectivePeriod();
   const store = klineStore[period];
@@ -1719,6 +1925,8 @@ function renderRightPanels(liveOverride) {
   const chase = calcChaseRisk(data, ind);
   const money = calcMoneyFlow(data, currentQuote || {}, currentActiveData || {});
   const signal = calcTradingSignal(data, ind, score, risk, chase, money);
+  const consistency = calcConsistencyCheck(data, ind, score, money, signal);
+  renderConsistency(consistency);
   renderScore(score);
   renderIndicators(data, ind, currentQuote || {});
   renderMoneyCard(money, currentQuote || {});
@@ -2673,6 +2881,9 @@ async function analyzeStock(secid, name, fullCode) {
   // K线（当前周期）
   await loadKlineForPeriod(effectivePeriod(), true);
 
+  // 突破形态检测（需日K + 周K，独立异步加载）
+  refreshBreakoutPattern();
+
   // 所属板块（行业 + 概念，含涨跌幅与主力净流入）
   loadAndRenderBoards(secid);
   refreshFiveDayFlow();
@@ -2697,7 +2908,8 @@ async function analyzeStock(secid, name, fullCode) {
 async function loadKlineForPeriod(period, force) {
   if (!pendingStock) return;
   const cached = klineStore[period];
-  if (cached && !force && Date.now() - cached.ts < 60000) {
+  // 缓存命中需同一只股票，否则重新加载
+  if (cached && cached.fullCode === pendingStock.fullCode && !force && Date.now() - cached.ts < 60000) {
     if (currentChartMode === period) renderKlineChart(cached);
     renderRightPanels();
     return;
@@ -2711,6 +2923,7 @@ async function loadKlineForPeriod(period, force) {
   }
   const indicators = computeIndicators(k);
   const store = {
+    fullCode: pendingStock.fullCode,
     data: k, indicators,
     scoreResult: calcStrengthScore(k, indicators),
     dumpRisk: calcDumpRisk(k, indicators),
