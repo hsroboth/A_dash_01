@@ -270,6 +270,11 @@ body {
 /* Score card */
 .score-label { font-size:20px; font-weight:800; font-variant-numeric:tabular-nums; }
 .score-desc { text-align:center; margin:-6px 0 8px; font-size:13px; }
+/* 指标一致性自检 */
+.consistency-box { padding:6px 2px; font-size:12px; line-height:1.5; }
+.consistency-ok { color:var(--green); padding:3px 0; }
+.consistency-warn { color:#f0b90b; padding:5px 0; border-top:1px solid rgba(240,185,11,.18); }
+.consistency-bad { color:#ff4d4f; padding:5px 0; border-top:1px solid rgba(255,77,79,.22); font-weight:600; }
 .score-breakdown { display:flex; flex-direction:column; gap:5px; }
 .score-bar-item { display:flex; align-items:center; gap:8px; font-size:11px; }
 .score-bar-label { width:64px; color:var(--sub); flex-shrink:0; }
@@ -528,6 +533,14 @@ body {
       <div class="card" id="tradeCard">
         <div class="card-head"><span class="card-title">🧭 交易决策引擎</span></div>
         <div id="tradeContent"></div>
+      </div>
+      <div class="card" id="breakoutCard">
+        <div class="card-head"><span class="card-title">🎯 突破形态检测</span></div>
+        <div id="breakoutContent"></div>
+      </div>
+      <div class="card" id="consistencyCard">
+        <div class="card-head"><span class="card-title">🔍 指标一致性自检</span></div>
+        <div id="consistencyBox" class="consistency-box"></div>
       </div>
       <div class="card" id="fiveDayFlowCard">
         <div class="card-head"><span class="card-title">📈 5日资金流热门板块</span></div>
